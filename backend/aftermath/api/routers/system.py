@@ -84,6 +84,38 @@ def audit_log(
     return [AuditOut.model_validate(e) for e in db.scalars(q).all()]
 
 
+# What the analyzer understands, per language (Settings → Language support).
+LANGUAGE_SUPPORT = [
+    {
+        "language": "Python",
+        "extensions": [".py", ".pyi"],
+        "parser": "Python ast",
+        "features": [
+            "symbols", "imports and re-exports", "calls", "inheritance",
+            "pytest fixtures", "decorator registration", "change impact",
+        ],
+    },
+    {
+        "language": "TypeScript",
+        "extensions": [".ts", ".tsx", ".mts", ".cts"],
+        "parser": "tree-sitter",
+        "features": [
+            "symbols", "imports, re-exports and barrels", "tsconfig paths", "calls",
+            "inheritance", "JSX components", "change impact",
+        ],
+    },
+    {
+        "language": "JavaScript",
+        "extensions": [".js", ".jsx", ".mjs", ".cjs"],
+        "parser": "tree-sitter",
+        "features": [
+            "symbols", "ES modules and require()", "calls", "inheritance",
+            "JSX components", "change impact",
+        ],
+    },
+]  # fmt: skip
+
+
 @router.get("/settings")
 def settings_view() -> dict[str, Any]:
     s = get_settings()
@@ -95,6 +127,7 @@ def settings_view() -> dict[str, Any]:
         "clone_depth": s.clone_depth,
         "max_file_bytes": s.max_file_bytes,
         "max_files": s.max_files,
+        "languages": LANGUAGE_SUPPORT,
         "exclusions": {
             "secret_patterns": SECRET_PATTERNS,
             "vendored_dirs": sorted(VENDOR_DIRS),

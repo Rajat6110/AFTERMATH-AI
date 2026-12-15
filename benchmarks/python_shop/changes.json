@@ -1,0 +1,69 @@
+{
+  "_about": "Hand-labelled change scenarios for the impact engine. Each scenario edits the benchmark repo; `affected` lists every other file whose behaviour or import-time correctness the change can alter (depth <= 3), decided by reading the code, not by running Aftermath. `changes` lists the expected [path, qualified name, change kind] triples ('' = module level).",
+  "scenarios": [
+    {
+      "name": "helper body change propagates through callers",
+      "edits": [{"path": "src/shop/utils/money.py", "find": "{value:.2f}", "replace": "{value:.3f}"}],
+      "changes": [["src/shop/utils/money.py", "fmt", "body_changed"]],
+      "affected": ["src/shop/services/billing.py", "src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py", "src/shop/cli.py"],
+      "tests": ["tests/test_billing.py"]
+    },
+    {
+      "name": "public signature change breaks direct callers",
+      "edits": [{"path": "src/shop/services/billing.py", "find": "def charge(order: Order) -> str:", "replace": "def charge(order: Order, currency: str) -> str:"}],
+      "changes": [["src/shop/services/billing.py", "charge", "signature_changed"]],
+      "affected": ["src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py", "src/shop/cli.py"],
+      "breaking": ["src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py"],
+      "tests": ["tests/test_billing.py"]
+    },
+    {
+      "name": "method body change reaches callers through an instance",
+      "edits": [{"path": "src/shop/models.py", "find": "return sum(self.lines)", "replace": "return round(sum(self.lines), 2)"}],
+      "changes": [["src/shop/models.py", "Order.total", "body_changed"]],
+      "affected": ["src/shop/services/billing.py", "src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py", "src/shop/cli.py"],
+      "tests": ["tests/test_billing.py"]
+    },
+    {
+      "name": "method rename",
+      "edits": [{"path": "src/shop/models.py", "find": "def full_name(self) -> str:", "replace": "def display_name(self) -> str:"}],
+      "changes": [["src/shop/models.py", "User.display_name", "renamed"]],
+      "affected": ["src/shop/api.py", "src/shop/cli.py"]
+    },
+    {
+      "name": "deleted module breaks every importer",
+      "edits": [{"path": "src/shop/utils/log.py", "delete": true}],
+      "changes": [["src/shop/utils/log.py", "info", "removed"], ["src/shop/utils/log.py", "", "removed"]],
+      "affected": ["src/shop/services/billing.py", "src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py", "src/shop/cli.py"],
+      "tests": ["tests/test_billing.py"]
+    },
+    {
+      "name": "function moved to another module",
+      "edits": [
+        {"path": "src/shop/utils/money.py", "find": "def fmt(value: float) -> str:\n    return f\"{value:.2f}\"\n", "replace": ""},
+        {"path": "src/shop/utils/log.py", "append": "\n\ndef fmt(value: float) -> str:\n    return f\"{value:.2f}\"\n"}
+      ],
+      "changes": [["src/shop/utils/log.py", "fmt", "moved"]],
+      "affected": ["src/shop/services/billing.py", "src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py", "src/shop/cli.py"],
+      "tests": ["tests/test_billing.py"]
+    },
+    {
+      "name": "base class change reaches users of its subclasses",
+      "edits": [{"path": "src/shop/models.py", "find": "created = datetime.datetime.now", "replace": "created = datetime.datetime.utcnow"}],
+      "changes": [["src/shop/models.py", "Base", "body_changed"]],
+      "affected": ["src/shop/services/billing.py", "src/shop/__init__.py", "src/shop/api.py", "tests/test_billing.py", "src/shop/cli.py"],
+      "tests": ["tests/test_billing.py"]
+    },
+    {
+      "name": "new function nobody calls yet",
+      "edits": [{"path": "src/shop/utils/money.py", "append": "\n\ndef parse(text: str) -> float:\n    return float(text)\n"}],
+      "changes": [["src/shop/utils/money.py", "parse", "added"]],
+      "affected": []
+    },
+    {
+      "name": "comment and docstring only",
+      "edits": [{"path": "src/shop/services/billing.py", "find": "    amount = m.fmt(order.total())", "replace": "    \"\"\"Charge an order.\"\"\"\n    # format the total for display\n    amount = m.fmt(order.total())"}],
+      "changes": [["src/shop/services/billing.py", "charge", "cosmetic"]],
+      "affected": []
+    }
+  ]
+}

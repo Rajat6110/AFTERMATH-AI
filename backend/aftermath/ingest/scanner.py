@@ -159,7 +159,7 @@ def _scan(
                 [{**r, "revision_id": revision_id} for r in rows[start : start + 1000]],
             )
 
-    progress.update("analyzing", 88, "Parsing Python files", force=True)
+    progress.update("analyzing", 88, "Parsing source files", force=True)
     analysis = analyze_revision(revision_id, dest, progress)
 
     progress.update("graph", 95, "Building dependency graph", force=True)

@@ -1,19 +1,70 @@
+"use client";
+
+import clsx from "clsx";
 import { FlaskConical } from "lucide-react";
-import { PhasePlaceholder } from "@/components/ui/PhasePlaceholder";
+import { useState } from "react";
+import { GeneratedTestCard } from "@/components/investigations/GeneratedTestCard";
+import { EmptyState, PageHeader } from "@/components/ui/primitives";
+import { useAiStatus, useGeneratedTests } from "@/lib/hooks";
+
+const FILTERS = [
+  { key: "", label: "All" },
+  { key: "proposed", label: "Awaiting approval" },
+  { key: "running", label: "Running" },
+  { key: "passed", label: "Pass after the change" },
+  { key: "failed", label: "Fail after the change" },
+  { key: "errored", label: "Could not run" },
+  { key: "rejected", label: "Rejected" },
+];
 
 export default function TestsPage() {
+  const [status, setStatus] = useState("");
+  const tests = useGeneratedTests(status || undefined);
+  const ai = useAiStatus();
+
   return (
-    <PhasePlaceholder
-      section="Verification"
-      title="Tests"
-      icon={<FlaskConical size={26} />}
-      phase={4}
-      description="Existing tests to run and new ones to add, for each analysed change."
-      bullets={[
-        "Existing tests that cover the blast radius",
-        "Generated regression tests with the reason for each",
-        "Run approved tests in an isolated container and read the logs",
-      ]}
-    />
+    <>
+      <PageHeader
+        section="AI"
+        title="Generated tests"
+        icon={<FlaskConical size={26} />}
+        description="Tests the agents wrote for their findings. Each runs only after you approve it, once before and once after the change, in a container with no network."
+      />
+      {ai.data && !ai.data.sandbox.available && (
+        <p className="mb-4 rounded-lg border border-warn/30 bg-warn/5 px-4 py-3 text-[13px] text-warn" role="note">
+          The sandbox is not available on this server ({ai.data.sandbox.mode === "docker" ? "Docker is not reachable" : "disabled"}). Tests
+          can be read and rejected, but not run.
+        </p>
+      )}
+      <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by status">
+        {FILTERS.map((f) => (
+          <button
+            key={f.key}
+            role="tab"
+            aria-selected={status === f.key}
+            onClick={() => setStatus(f.key)}
+            className={clsx(
+              "h-8 rounded-full border px-3 text-[12.5px]",
+              status === f.key ? "border-accent/50 bg-accent/10 text-ink" : "border-line-strong text-muted hover:text-ink",
+            )}
+          >
+            {f.label}
+          </button>
+        ))}
+      </div>
+      {tests.isLoading ? (
+        <div className="h-40 animate-pulse rounded-xl bg-panel" />
+      ) : !tests.data?.length ? (
+        <EmptyState title={status ? "No tests with this status" : "No generated tests yet"}>
+          Investigations propose up to three tests for what they find. They appear here and on the investigation&apos;s page.
+        </EmptyState>
+      ) : (
+        <div className="grid gap-3 xl:grid-cols-2">
+          {tests.data.map((t) => (
+            <GeneratedTestCard key={t.id} t={t} showSource />
+          ))}
+        </div>
+      )}
+    </>
   );
 }

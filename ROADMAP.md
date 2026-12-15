@@ -308,10 +308,27 @@ base main ← head feat/links · 6 files · +214 −97        [ Investigate with
 - Dashboard cards now show real **Risk** and **Deps** numbers + a "Recent analyses" strip.
 
 ### Exit criteria
-- [ ] On the benchmark set (commits with known regressions/affected modules), **recall of affected modules ≥ 85%** at depth ≤ 3.
-- [ ] Every affected file shows *why* (evidence path from seed).
-- [ ] Risk shows its factors; no opaque scores.
-- [ ] Analysis of a 50-file diff on a 2k-file repo finishes in < 20 s.
+- [x] On the benchmark set (commits with known regressions/affected modules), **recall of affected modules ≥ 85%** at depth ≤ 3. Two measurements:
+  - **Hand-labelled scenarios.** `benchmarks/python_shop/changes.json` has 9 changes: body, signature, method, rename, deleted module, move, base class, new function, cosmetic only. Recall is **1.00** and precision **0.97**. The one extra file is an *inferred* class-level link. This runs in CI and fails below 85%.
+  - **Mutation run.** `benchmarks/mutation_recall.py` breaks one function at a time and runs the real test suite. On Aftermath's own backend (40 random functions, seed 2026), **97.3%** of the test files that failed were recommended (73 of 75). That sample was held out: the rules were tuned on a different one (seed 7, 1.00 after tuning; 0.38 before). Running third-party test suites (click, itsdangerous) was not allowed in this environment, so there is no outside mutation number yet.
+- [x] Every affected file shows *why*: the chain from the changed symbol, with the file:line and source text of every link. Inferred links are labelled.
+- [x] Risk shows its factors: six factors with points, maximum and a one-line reason each.
+- [x] Analysis of a 50-file diff on a 2k-file repo finishes in < 20 s. Django (2,944 files), comparing two commits 20 apart: 59 files with 47 Python, **5.4 s**. A 100-Python-file diff takes 7.6 s.
+  *Correction (Phase 5):* the timing holds, but the last Phase 3 tweak was never re-measured on Django. It made every method in the changed file stand in for its class. On that 47-file diff it produced about 1,260 *inferred* findings next to about 680 confirmed ones, within 3 files. Phase 5 added the rule that a guess never builds on a guess, which brings inferred findings down to about 830. Inferred findings are labelled and folded away in the UI, but large repos still show many.
+
+What the measurements changed in the engine:
+- **pytest fixtures are dependencies.** A test that takes `client` depends on the `client` fixture in the nearest `conftest.py`.
+- **Decorator registration counts as use.** A module-level function under `@router.get` or `@app.route` is used by its module at import time.
+- **Constructors reach callers.** `__init__`, `__new__` and `__post_init__` reach every caller of the class.
+- **Depth counts files, not symbols.**
+- **Test selection follows the cone 8 files deep.** The affected-files list stops at 3.
+
+**Status: done.** Not built yet; moved to later phases:
+- References that are not calls (`default=utcnow`, `handlers = {"x": fn}`, `router` attributes) are not edges. This caused the one held-out miss.
+- Dependencies always come from the latest scanned revision; analysing an older commit says so in a warning rather than re-scanning its base.
+- No mutation recall measured on a third-party repository yet.
+- File tree with folders in the diff view (it is a flat list with status letters).
+- "Investigate with AI" (Phase 4).
 
 ---
 
@@ -365,11 +382,25 @@ LangGraph state machine; every node calls Claude through the **official Anthropi
 - New **Tests** page: all recommendations across analyses, status filters.
 
 ### Exit criteria
-- [ ] 100% of findings in the final report carry evidence that resolves to real code.
-- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans).
-- [ ] Generated tests: ≥ 60% run green on the unchanged base revision (they test real behavior), and at least some catch the seeded regressions in benchmark commits.
-- [ ] Nothing executes without an approval click; sandbox has no network.
-- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked.
+- [x] 100% of findings in the final report carry evidence that resolves to real code. This is enforced in code, not left to the model. Each reference (path, line, side, exact text) is checked against the repository before and after the Review agent, and a finding with no matching reference is removed and listed with the reason. Tests cover it with a scripted agent that invents claims: both invented claims are removed.
+- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans). **Not measured yet.** The measuring tools are built: *Right / Wrong* on every finding, the mistake rate on the Agents page, and `benchmarks/investigation_eval.py`. No session so far had a Claude API key.
+- [ ] Generated tests: ≥ 60% run green on the unchanged base revision, and some catch the seeded regressions. **Not measured with Claude yet.** The sandbox runs every test before and after the change and reports which ones catch it. A test written by the scripted agent ran in Docker, passed on the base and failed after the change.
+- [x] Nothing executes without an approval click; the sandbox has no network.
+  - The runner refuses any test that is not approved, even when called directly; there is a test for this.
+  - A probe test inside the sandbox confirms no network, a read-only workspace and a non-root user.
+- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked. **Cost is tracked:** per request, per agent and per investigation, against a token budget. **Time is not measured with Claude yet.**
+
+**Status: built; measurements with a real model pending.** Added after Phase 4: the agents work with eleven providers, not only Claude. Anthropic goes through its SDK. OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral, Fireworks, Ollama and any OpenAI-compatible endpoint go through one adapter. The provider and model are chosen per investigation, and grounding is identical for all of them.
+
+Choices made while building:
+- **No LangGraph.** The pipeline is a fixed sequence with early exits. A plain Python sequence plus a written-out tool loop (for per-call events and the budget) needed no framework.
+- **Messages API with structured outputs and strict tools.** The final answer comes through `output_config.format`, because forced `tool_choice` is not available on Claude Opus 5.5.
+- **Refusal fallbacks are on.** `fallbacks: "default"` retries a classifier decline on a recommended model.
+- **AI findings have their own table** (`investigation_finding`) instead of sharing `impact_finding`.
+
+Not built yet; moved to later phases:
+- Re-running a test with edits from the UI. A test can be read, approved, re-run or rejected.
+- Running generated tests from inside `docker compose`; the worker must run where it can start containers.
 
 ---
 
@@ -387,11 +418,43 @@ LangGraph state machine; every node calls Claude through the **official Anthropi
 - **Tree-sitter** adapter in `packages/analyzer` → **JavaScript / TypeScript** first (imports/exports, calls, classes), then Java/Go on demand.
 - Language support matrix in Settings; unsupported files clearly labeled.
 
+**Progress: JavaScript / TypeScript done.**
+- **Analyzer:** a tree-sitter parser and outline (`analyzer/ts_parser.py`, `impact/ts_outline.py`) and module resolution (`analyzer/js_modules.py`). Both languages go through the same resolver, graph and blast cone as Python.
+- **Benchmark (`benchmarks/ts_shop`):** the labels were written before the first run. Edges score precision and recall 1.0. One label was added after the first run: a real call through `await import()` that the first labels missed. Impact scores recall 0.92 and precision 1.0 over 6 scenarios. The one missed file is reached only by guessing a method call and then guessing users of its class; a guess on a guess is deliberately not followed.
+- **Cone rules added for JavaScript / TypeScript, kept for Python too:**
+  - an import edge stays on the barrel file it names;
+  - `export *` re-exports each name the target defines;
+  - a module that changes at load time affects every file importing anything from it;
+  - a method reached through confirmed links stands in for its class.
+  Python mutation recall is unchanged: 0.973 on the held-out sample.
+- **Real repositories:**
+  - **zustand:** 52 files, 83 dependencies.
+  - **zod:** 527 files, 1,461 dependencies, 4,889 symbols.
+  - Neither has a failed file. Zustand has 5 files and zod 4 that are *partly parsed*: tree-sitter-typescript 0.23.2 does not know some newer syntax, such as variance annotations (`in T`) and some generic call signatures. 0–6% of each such file is affected, and the rest is analysed.
+  - Commit analyses on both repositories take under 1 s and give TypeScript-aware changed symbols, signatures and evidence chains.
+- [x] A TypeScript repo produces a usable dependency graph and impact analysis.
+
 ### Product completion
 - **Settings & Integrations:** GitHub connection, repo permissions, excluded paths, languages, risk-factor weights, agent effort/budget, auto-comment policy.
 - **Audit log** page: repo access, analysis runs, every agent tool call, every sandbox execution, every GitHub write.
 - **Hotspots over time:** risk & churn trends per module on the Dashboard (sparklines).
 - Explorer extras from CodeFlow: **Cycles** view, **Matrix** view, ownership (CODEOWNERS/blame) in Inspector.
+
+**Progress: GitHub integration done (tested against a fake GitHub API; not yet against a real GitHub App).**
+- **Webhook:** `POST /api/github/webhook` verifies each delivery with HMAC-SHA256 against the configured secret and refuses it otherwise.
+  - `pull_request` (opened, synchronize, reopened, ready for review) queues a pull request analysis.
+  - `push` to the default branch queues a rescan.
+  - `installation` events link repositories to the App.
+- **App authentication:** an RS256 JWT exchanged for installation tokens, cached for 50 minutes. `AFTERMATH_GITHUB_TOKEN` is the fallback. Pull request refs are fetched with the installation token.
+- **Check runs:** posted *in progress* when the analysis starts and *completed* with the summary when it ends: risk, blast radius counts, top 3 findings, tests to run, a factor table and a link to the report. The conclusion is success (low risk) or neutral; it is failure on high risk only if the repository opts in. A GitHub error never fails the analysis.
+- **Review comments:** drafted from the investigation's findings (rejected ones skipped), anchored on a diff line the finding or its evidence cites, editable, and posted one per click as a line comment on the head commit.
+- **Policy per repository**, all off by default: check runs, review comments, and fail on high. Every write and every webhook is audited (`github.*`).
+- **Pull request list** on the Changes page shows each PR's Aftermath status. The Settings page shows the App and webhook status.
+- **Tests:** 8 tests against a recorded fake GitHub (signature checks; JWT verified with the App's public key). They cover no writes without policy; check run created and completed (well under the 5-minute target locally); GitHub failure; review comments refused until allowed, then posted exactly once; and installation and push events.
+- [x] No GitHub write happens without the configured approval (tested).
+- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified end to end against the fake GitHub API only. A real GitHub App and a public URL for the webhook are needed to verify it live.
+
+Not started yet: auth and teams, the deployment setup, OpenTelemetry, the `/metrics` page, Cycles and Matrix views, CODEOWNERS, hotspot trends, and the security pass.
 
 ### Production readiness
 - Auth (GitHub OAuth sign-in), teams/workspaces, rate limits.

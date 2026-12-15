@@ -172,6 +172,11 @@ export function FileInspector({
             {hot && <Pill tone="accent">Hot file</Pill>}
             {m.in_cycle && <Pill tone="warn">In an import cycle</Pill>}
             {data.parse_status === "failed" && <Pill tone="seed">Could not parse</Pill>}
+            {data.parse_status === "partial" && (
+              <Pill tone="warn">
+                Partly parsed
+              </Pill>
+            )}
             {data.tested_by.length === 0 && !/(^|\/)tests?\//.test(path) && (
               <Pill tone="muted">No test imports it</Pill>
             )}
@@ -352,19 +357,14 @@ export function SymbolInspector({
   );
 }
 
-export function NothingSelected({ level }: { level: GraphLevel }) {
+export function NothingSelected({ level, children }: { level: GraphLevel; children?: ReactNode }) {
   return (
     <div className="p-4">
       <EmptyState title="Nothing selected">
         Click a {level === "file" ? "file" : "symbol"} in the graph or pick a hot file to see what depends on
         it, what it depends on, and the exact line behind every edge.
       </EmptyState>
-      <div className="mt-4 rounded-xl border border-dashed border-line p-4">
-        <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-faint">Blast a diff</p>
-        <p className="mt-2 text-[13px] leading-relaxed text-faint">
-          Paste a change and see every file it can reach. Arrives with change analysis in phase 3.
-        </p>
-      </div>
+      {children && <div className="mt-4">{children}</div>}
     </div>
   );
 }

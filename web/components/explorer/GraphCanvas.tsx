@@ -95,7 +95,17 @@ export interface GraphCanvasProps {
   query: string;
   /** Bumped by the parent to fly the camera to `selected`. */
   focusTick: number;
+  /** A change analysis's blast cone: changed files and the depth of every affected file. */
+  blast?: BlastOverlay | null;
 }
+
+export interface BlastOverlay {
+  seeds: Set<string>;
+  depth: Map<string, number>;
+}
+
+// Depth 1 is full strength; the cone fades as it spreads.
+const BLAST_SHADES = [GRAPH_COLORS.blast, mix(GRAPH_COLORS.blast, GRAPH_COLORS.cold, 0.35), mix(GRAPH_COLORS.blast, GRAPH_COLORS.cold, 0.6)];
 
 export default function GraphCanvas({
   view,
@@ -105,6 +115,7 @@ export default function GraphCanvas({
   showCycles,
   query,
   focusTick,
+  blast = null,
 }: GraphCanvasProps) {
   const container = useRef<HTMLDivElement>(null);
   const sigmaRef = useRef<Sigma | null>(null);
@@ -135,7 +146,9 @@ export default function GraphCanvas({
     matches,
     showCycles,
     cycleOf,
+    blast,
   });
+  ui.current.blast = blast;
   ui.current.selected = selected;
   ui.current.matches = matches;
   ui.current.showCycles = showCycles;
@@ -181,6 +194,8 @@ export default function GraphCanvas({
           stagePadding: 40,
           zIndex: true,
           minCameraRatio: 0.05,
+          // The container can be briefly zero-sized during navigation; sigma renders once it has a size.
+          allowInvalidContainer: true,
           maxCameraRatio: 4,
         } as Record<string, unknown>,
         nodeReducer: (node, data, attrs) => {
@@ -190,6 +205,25 @@ export default function GraphCanvas({
           const a = attrs as NodeAttrs;
           if (s.showCycles && s.cycleOf.has(node)) out.color = GRAPH_COLORS.cycle;
           if (a.pinned) out.labelVisibility = "visible";
+          if (s.blast) {
+            const d = s.blast.depth.get(node);
+            if (s.blast.seeds.has(node)) {
+              out.color = GRAPH_COLORS.seed;
+              out.size = data.size * 1.35;
+              out.labelVisibility = "visible";
+              out.depth = "topNodes";
+              out.zIndex = 3;
+            } else if (d !== undefined) {
+              out.color = BLAST_SHADES[Math.min(d, 3) - 1];
+              out.labelVisibility = d === 1 ? "visible" : "auto";
+              out.depth = "topNodes";
+              out.zIndex = 2;
+            } else if (!focus) {
+              out.color = GRAPH_COLORS.dim;
+              out.labelVisibility = "hidden";
+              out.zIndex = 0;
+            }
+          }
           if (focus) {
             if (node === focus) {
               if (node === s.selected) out.color = GRAPH_COLORS.selected;
@@ -247,6 +281,18 @@ export default function GraphCanvas({
               return out;
             }
           }
+          if (s.blast) {
+            const inCone = (n: string) => s.blast!.seeds.has(n) || s.blast!.depth.has(n);
+            // Edges point importer → imported; the blast travels the other way.
+            if (inCone(src) && inCone(tgt) && !s.blast.seeds.has(src)) {
+              out.color = GRAPH_COLORS.blast;
+              out.size = Math.max(1, data.size * 1.2);
+              out.depth = "topEdges";
+            } else {
+              out.color = GRAPH_COLORS.edgeDim;
+            }
+            return out;
+          }
           if (s.matches && !(s.matches.has(src) && s.matches.has(tgt))) out.color = GRAPH_COLORS.edgeDim;
           return out;
         },
@@ -277,7 +323,7 @@ export default function GraphCanvas({
   // Re-run reducers whenever the selection or highlight inputs change.
   useEffect(() => {
     sigmaRef.current?.refresh({ skipIndexation: true });
-  }, [selected, matches, showCycles, cycleOf, laidOut]);
+  }, [selected, matches, showCycles, cycleOf, blast, laidOut]);
 
   useEffect(() => {
     const sigma = sigmaRef.current;

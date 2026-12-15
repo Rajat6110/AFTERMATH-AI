@@ -6,8 +6,8 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aftermath.api.schemas import RepoOut, RevisionOut, RunOut
-from aftermath.db.models import AnalysisRun, Repository, Revision
+from aftermath.api.schemas import AnalysisBrief, RepoOut, RevisionOut, RunOut
+from aftermath.db.models import AnalysisRun, ChangeAnalysis, Repository, Revision
 
 ACTOR = "local-user"  # replaced by the signed-in GitHub user once auth lands (Phase 5)
 
@@ -39,4 +39,11 @@ def repo_out(db: Session, repo: Repository, run: AnalysisRun | None = None) -> R
     if run is None:
         run = latest_runs(db, [repo.id]).get(repo.id)
     out.latest_run = RunOut.model_validate(run) if run else None
+    latest = db.scalar(
+        select(ChangeAnalysis)
+        .where(ChangeAnalysis.repository_id == repo.id, ChangeAnalysis.status == "done")
+        .order_by(ChangeAnalysis.id.desc())
+        .limit(1)
+    )
+    out.latest_analysis = AnalysisBrief.model_validate(latest) if latest else None
     return out

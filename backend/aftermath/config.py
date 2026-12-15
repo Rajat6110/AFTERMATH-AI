@@ -23,6 +23,15 @@ class Settings(BaseSettings):
 
     # Git / GitHub
     github_token: str | None = Field(default=None, repr=False)
+    # GitHub App (Phase 5): pull request webhooks, check runs, approved review comments.
+    github_app_id: str | None = None
+    github_app_private_key: str | None = Field(
+        default=None, repr=False
+    )  # PEM; escaped newlines are fine
+    github_webhook_secret: str | None = Field(default=None, repr=False)
+    github_api_url: str = "https://api.github.com"
+    # Where people open Aftermath, for links from GitHub (check run "Details").
+    public_url: str = "http://localhost:3000"
     allowed_git_hosts: list[str] = ["github.com"]
     allow_local_repos: bool = False  # permits file:// URLs; dev and tests only
     clone_depth: int = 200
@@ -31,6 +40,45 @@ class Settings(BaseSettings):
     # Ingestion limits
     max_file_bytes: int = 1_000_000
     max_files: int = 50_000
+
+    # Change impact
+    impact_max_depth: int = 3  # how many dependency hops the blast cone follows
+    # Test selection follows the cone further: a missed test costs more than an extra one.
+    impact_test_depth: int = 8
+
+    # Phase 4: AI investigation. Providers and their keys (see aftermath/agents/providers.py).
+    # Each key may also come from the provider's usual variable, e.g. OPENAI_API_KEY.
+    ai_provider: str = "anthropic"  # default provider when an investigation names none
+    ai_model: str | None = None  # default model for ai_provider (Anthropic: claude-opus-5-5)
+    anthropic_api_key: str | None = Field(default=None, repr=False)
+    # Pinned, so an ANTHROPIC_BASE_URL meant for another tool never redirects the agents.
+    anthropic_base_url: str = "https://api.anthropic.com"
+    openai_api_key: str | None = Field(default=None, repr=False)
+    gemini_api_key: str | None = Field(default=None, repr=False)
+    openrouter_api_key: str | None = Field(default=None, repr=False)
+    groq_api_key: str | None = Field(default=None, repr=False)
+    together_api_key: str | None = Field(default=None, repr=False)
+    deepseek_api_key: str | None = Field(default=None, repr=False)
+    mistral_api_key: str | None = Field(default=None, repr=False)
+    fireworks_api_key: str | None = Field(default=None, repr=False)
+    ollama_base_url: str | None = None  # e.g. http://localhost:11434/v1
+    custom_base_url: str | None = None  # any OpenAI-compatible server or router
+    custom_api_key: str | None = Field(default=None, repr=False)
+    ai_max_output_tokens: int | None = None  # override the provider's default output limit
+    # USD per million tokens, for providers that do not report cost (Claude prices are built in).
+    ai_price_input: float | None = None
+    ai_price_output: float | None = None
+    investigation_token_budget: int = 800_000  # input + output tokens, all agents together
+    agent_max_turns: int = 16  # model calls per agent
+
+    # Sandbox for generated tests: "docker" or "disabled".
+    sandbox: str = "docker"
+    sandbox_image: str = "python:3.13-slim"
+    sandbox_timeout_seconds: int = 300
+    sandbox_memory: str = "1g"
+    sandbox_cpus: str = "1"
+    # A CA bundle to trust while installing dependencies, for networks whose proxy inspects TLS.
+    sandbox_pip_cert: str | None = None
 
     # HTTP
     cors_origins: list[str] = ["http://localhost:3000"]

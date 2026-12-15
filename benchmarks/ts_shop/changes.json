@@ -1,0 +1,44 @@
+{
+  "_about": "Hand-labelled change scenarios for the TypeScript impact engine, decided by reading the code. `affected` lists every other file whose behaviour or import-time correctness the change can alter (depth <= 3).",
+  "scenarios": [
+    {
+      "name": "helper body change reaches callers through a barrel and an alias",
+      "edits": [{"path": "src/utils/money.ts", "find": "toFixed(2)", "replace": "toFixed(3)"}],
+      "changes": [["src/utils/money.ts", "fmt", "body_changed"]],
+      "affected": ["src/services/billing.ts", "src/components/Receipt.tsx", "src/utils/index.ts", "src/legacy/lazy.ts", "src/index.ts", "src/api.ts", "src/components/App.tsx", "src/cli.js", "tests/billing.test.ts"],
+      "tests": ["tests/billing.test.ts"]
+    },
+    {
+      "name": "exported signature change breaks direct callers and re-exporters",
+      "edits": [{"path": "src/services/billing.ts", "find": "export function charge(order: Order): string {", "replace": "export function charge(order: Order, currency: string): string {"}],
+      "changes": [["src/services/billing.ts", "charge", "signature_changed"]],
+      "affected": ["src/index.ts", "src/api.ts", "tests/billing.test.ts", "src/components/App.tsx", "src/cli.js"],
+      "breaking": ["src/index.ts", "src/api.ts", "tests/billing.test.ts"],
+      "tests": ["tests/billing.test.ts"]
+    },
+    {
+      "name": "method rename reaches users of the class",
+      "edits": [{"path": "src/models.ts", "find": "  fullName(): string {", "replace": "  displayName(): string {"}],
+      "changes": [["src/models.ts", "User.displayName", "renamed"]],
+      "affected": ["src/index.ts", "src/api.ts", "src/components/App.tsx", "src/cli.js"]
+    },
+    {
+      "name": "deleted module breaks every importer",
+      "edits": [{"path": "src/utils/log.ts", "delete": true}],
+      "changes": [["src/utils/log.ts", "", "removed"]],
+      "affected": ["src/services/billing.ts", "src/utils/index.ts", "src/index.ts", "src/api.ts", "src/components/Receipt.tsx", "tests/billing.test.ts", "src/components/App.tsx", "src/cli.js"]
+    },
+    {
+      "name": "new export nobody uses yet",
+      "edits": [{"path": "src/utils/money.ts", "append": "\nexport function round(value: number): number {\n  return Math.round(value);\n}\n"}],
+      "changes": [["src/utils/money.ts", "round", "added"]],
+      "affected": []
+    },
+    {
+      "name": "comment and formatting only",
+      "edits": [{"path": "src/utils/money.ts", "find": "export function fmt(value: number): string {\n  return value.toFixed(2);", "replace": "// Formats an amount.\nexport function fmt(value: number): string {\n  return value.toFixed( 2 );"}],
+      "changes": [["src/utils/money.ts", "fmt", "cosmetic"]],
+      "affected": []
+    }
+  ]
+}

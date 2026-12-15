@@ -16,6 +16,7 @@ Every edge stores the source line that creates it, so the UI can always show *wh
 from __future__ import annotations
 
 import logging
+import posixpath
 import re
 import time
 from collections import Counter, defaultdict
@@ -25,8 +26,10 @@ from typing import Any
 
 from sqlalchemy import delete, select, update
 
+from aftermath.analyzer.js_modules import CONFIG_NAMES, JsModuleIndex, is_js_path, js_module_name
 from aftermath.analyzer.modules import ModuleIndex
 from aftermath.analyzer.python_parser import ParsedFile, Reference, parse_python
+from aftermath.analyzer.ts_parser import JsParsedFile, parse_js
 from aftermath.db.models import DependencyEdge, File, Symbol
 from aftermath.db.session import session_scope
 from aftermath.ingest import git
@@ -34,7 +37,8 @@ from aftermath.ingest import git
 log = logging.getLogger(__name__)
 
 _TEST_PATH = re.compile(
-    r"(^|/)(tests?|testing)/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/)conftest\.py$"
+    r"(^|/)(tests?|testing|__tests__)/|(^|/)test_[^/]*\.py$|_test\.py$|(^|/)conftest\.py$"
+    r"|\.(test|spec)\.[cm]?[jt]sx?$"
 )
 MAX_EVIDENCE = 300
 # Method names too generic to guess a target for by name alone.
@@ -78,6 +82,10 @@ def _runtime(imp) -> bool:
     return imp.scope == "" and not imp.type_only
 
 
+def _family(path: str) -> str:
+    return "js" if is_js_path(path) else "py"
+
+
 def is_test_path(path: str) -> bool:
     return bool(_TEST_PATH.search(path))
 
@@ -113,12 +121,17 @@ class _Resolver:
         self.defs: dict[str, dict[str, str]] = {
             p: {s.qualname: s.kind for s in pf.symbols} for p, pf in parsed.items()
         }
-        methods: dict[str, list[tuple[str, str]]] = defaultdict(list)
+        # Method-name guesses stay within one language family.
+        methods: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
         for p, pf in parsed.items():
             for s in pf.symbols:
                 if s.kind == "method":
-                    methods[s.name].append((p, s.qualname))
+                    methods[(_family(p), s.name)].append((p, s.qualname))
         self.methods_by_name = methods
+        self.star: dict[str, list[str]] = defaultdict(list)  # export * from "x"
+        # Relative or aliased JS imports that matched no file: analyzer gaps or broken code.
+        self.unresolved_js: list[str] = []
+        self.js_index: JsModuleIndex | None = None
         self.bindings: dict[str, dict[str, Binding]] = {}
         self.edges: list[_EdgeDraft] = []
         self.unresolved_calls = 0
@@ -243,6 +256,68 @@ class _Resolver:
                 runtime=_runtime(imp),
             )
 
+    def bind_js(self) -> None:
+        """Bindings and import edges for JavaScript / TypeScript files.
+
+        An import edge stays on the file the import names (a barrel ``index.ts`` included):
+        loading that file is a real dependency. It points at a symbol only when that file
+        defines the name itself; calls through a re-export still resolve to the defining
+        function, through the bindings.
+        """
+        assert self.js_index is not None
+        js = {p: pf for p, pf in self.parsed.items() if isinstance(pf, JsParsedFile)}
+
+        def own_export(target: str, name: str) -> str | None:
+            """The definition ``name`` refers to when ``target`` defines it itself."""
+            pf = js.get(target)
+            local = pf.exports.get(name, name) if pf else name
+            return local if local in self.defs.get(target, {}) else None
+
+        for path, pf in js.items():
+            table = self.bindings.setdefault(path, {})
+            # Exports under another name (export default main; export { a as b }).
+            for exported, local in pf.exports.items():
+                if exported != local and local in self.defs[path]:
+                    table.setdefault(exported, Binding("symbol", path, local))
+            for imp in pf.js_imports:
+                target, package = self.js_index.resolve(path, imp.specifier)
+                runtime = not imp.type_only and not imp.scope
+
+                def edge(tgt, tgt_qual, external, imp=imp, runtime=runtime, path=path):
+                    self._edge(
+                        path, tgt, imp.scope, tgt_qual, external, "imports", "high", imp.line,
+                        runtime=runtime,
+                    )  # fmt: skip
+
+                if target is None:
+                    if not package:
+                        self.unresolved_js.append(f"{path}:{imp.line} {imp.specifier}")
+                    if package:
+                        edge(None, None, package)
+                        for _, local in imp.names:
+                            if imp.kind not in ("reexport", "reexport_all"):
+                                table.setdefault(local, Binding("external", external=package))
+                    continue
+                if imp.kind == "reexport_all":
+                    self.star[path].append(target)
+                    edge(target, None, None)
+                    # export * re-exports every name the target defines (not its default).
+                    exported = js[target].exports if target in js else {}
+                    for name, local in exported.items():
+                        if name != "default" and local in self.defs.get(target, {}):
+                            edge(target, local, None)
+                    continue
+                if imp.kind == "side_effect" or not imp.names:
+                    edge(target, None, None)
+                    continue
+                for name, local in imp.names:
+                    if name == "*":
+                        table[local] = Binding("module", target)
+                        edge(target, None, None)
+                        continue
+                    table[local] = Binding("symbol", target, name)
+                    edge(target, own_export(target, name), None)
+
     def resolve_reexports(self) -> None:
         """Point ``from pkg import name`` edges at the file that really defines ``name``."""
         for e in self.edges:
@@ -263,13 +338,23 @@ class _Resolver:
     def _follow(self, path: str, name: str, depth: int = 0) -> tuple[str, str | None]:
         if name in self.defs.get(path, {}):
             return path, name
-        if depth >= 4:
+        if depth >= 6:
             return path, None
         b = self.bindings.get(path, {}).get(name)
-        if b and b.kind == "symbol" and b.path and b.qualname:
+        if (
+            b
+            and b.kind == "symbol"
+            and b.path
+            and b.qualname
+            and (b.path, b.qualname) != (path, name)
+        ):
             return self._follow(b.path, b.qualname, depth + 1)
         if b and b.kind == "module" and b.path:
             return b.path, None
+        for target in self.star.get(path, ()):  # export * from "./x"
+            found, qual = self._follow(target, name, depth + 1)
+            if qual is not None:
+                return found, qual
         return path, None
 
     # --- calls and bases ---------------------------------------------------------------
@@ -279,6 +364,46 @@ class _Resolver:
                 self._reference(path, ref, "calls")
             for ref in pf.bases:
                 self._reference(path, ref, "inherits")
+            for ref in pf.registrations:
+                # The decorator receives the function when the module is imported.
+                self._edge(path, path, "", ref.target, None, "calls", "medium", ref.line)
+
+    def add_fixture_edges(self) -> None:
+        """pytest injects fixtures by parameter name: link each test (and fixture) to them.
+
+        A fixture is looked up the way pytest does: the same file first, then ``conftest.py``
+        in the file's directory and each parent directory.
+        """
+        fixtures: dict[str, dict[str, str]] = {}
+        for path, pf in self.parsed.items():
+            found = {s.name: s.qualname for s in pf.symbols if s.is_fixture and not s.parent}
+            if found:
+                fixtures[path] = found
+
+        def lookup(path: str, name: str) -> tuple[str, str] | None:
+            if name in fixtures.get(path, {}):
+                return path, fixtures[path][name]
+            d = posixpath.dirname(path)
+            while True:
+                conftest = posixpath.join(d, "conftest.py") if d else "conftest.py"
+                if name in fixtures.get(conftest, {}):
+                    return conftest, fixtures[conftest][name]
+                if not d:
+                    return None
+                d = posixpath.dirname(d)
+
+        for path, pf in self.parsed.items():
+            if not (is_test_path(path) or path in fixtures):
+                continue
+            for s in pf.symbols:
+                if not (s.is_fixture or s.name.startswith("test")) or s.kind == "class":
+                    continue
+                for name in s.params:
+                    hit = lookup(path, name)
+                    if hit and hit != (path, s.qualname):
+                        self._edge(
+                            path, hit[0], s.qualname, hit[1], None, "calls", "high", s.start_line
+                        )
 
     def _enclosing_class(self, path: str, scope: str) -> str | None:
         parts = scope.split(".") if scope else []
@@ -293,7 +418,7 @@ class _Resolver:
         head, rest = parts[0], parts[1:]
         local_defs = self.defs[path]
 
-        if head in ("self", "cls") and rest:
+        if head in ("self", "cls", "this") and rest:
             cls = self._enclosing_class(path, ref.scope)
             if cls and f"{cls}.{rest[0]}" in local_defs:
                 self._edge(
@@ -355,7 +480,7 @@ class _Resolver:
             self._edge(path, mod_path, ref.scope, qual, None, kind, conf, ref.line)
 
     def _guess_method(self, path: str, ref: Reference, name: str, kind: str) -> None:
-        candidates = self.methods_by_name.get(name, [])
+        candidates = self.methods_by_name.get((_family(path), name), [])
         if (
             kind == "calls"
             and len(candidates) == 1
@@ -407,8 +532,11 @@ class _Resolver:
                 )
 
 
+ANALYSED_LANGUAGES = ("Python", "JavaScript", "TypeScript")
+
+
 def analyze_revision(revision_id: int, repo_dir: Path, progress=None) -> dict[str, Any]:
-    """Parse every indexed Python file of a revision and store symbols and edges."""
+    """Parse every indexed Python, JavaScript and TypeScript file and store symbols and edges."""
     t0 = time.perf_counter()
     with session_scope() as s:
         s.execute(delete(DependencyEdge).where(DependencyEdge.revision_id == revision_id))
@@ -424,40 +552,59 @@ def analyze_revision(revision_id: int, repo_dir: Path, progress=None) -> dict[st
             .where(
                 File.revision_id == revision_id,
                 File.excluded_reason.is_(None),
-                File.language != "Python",
+                File.language.not_in(ANALYSED_LANGUAGES),
             )
             .values(parse_status="unsupported")
         )
 
-    py = [(fid, path, sha) for fid, path, sha, lang in rows if lang == "Python"]
-    file_ids = {path: fid for fid, path, _ in py}
+    code = [(fid, path, sha) for fid, path, sha, lang in rows if lang in ANALYSED_LANGUAGES]
+    configs = [
+        (path, sha)
+        for _, path, sha, _ in rows
+        if posixpath.basename(path) in (*CONFIG_NAMES, "package.json")
+    ]
+    file_ids = {path: fid for fid, path, _ in code}
     sources: dict[str, list[str]] = {}
     parsed: dict[str, ParsedFile] = {}
+    config_text: dict[str, str] = {}
     with git.BlobReader(repo_dir) as reader:
-        for i, (_, path, sha) in enumerate(py):
+        for i, (_, path, sha) in enumerate(code):
             text = reader.read(sha).decode("utf-8", errors="replace")
             sources[path] = text.splitlines()
-            parsed[path] = parse_python(text, path)
+            parsed[path] = parse_js(text, path) if is_js_path(path) else parse_python(text, path)
             if progress and i % 100 == 0:
                 progress.update(
                     "analyzing",
-                    88 + int(6 * i / max(1, len(py))),
-                    f"Parsed {i}/{len(py)} Python files",
+                    88 + int(6 * i / max(1, len(code))),
+                    f"Parsed {i}/{len(code)} source files",
                 )
+        for path, sha in configs:
+            config_text[path] = reader.read(sha).decode("utf-8", errors="replace")
     t_parse = time.perf_counter() - t0
 
-    index = ModuleIndex(list(parsed))
+    py_paths = [p for p in parsed if not is_js_path(p)]
+    js_paths = [p for p in parsed if is_js_path(p)]
+    index = ModuleIndex(py_paths)
     resolver = _Resolver(parsed, index)
+    js_index = JsModuleIndex(js_paths, None)
+    for path, text in sorted(config_text.items()):
+        if posixpath.basename(path) == "package.json":
+            js_index.add_package(path, text)
+        else:
+            js_index.add_config(path, text)
+    resolver.js_index = js_index
     resolver.bind_imports()
+    resolver.bind_js()
     resolver.resolve_reexports()
     resolver.resolve_references()
+    resolver.add_fixture_edges()
     resolver.add_test_edges()
 
     with session_scope() as s:
         # Symbols: one module symbol per file, then its definitions (parents first).
         sym_ids: dict[tuple[str, str], int] = {}
         for path, pf in parsed.items():
-            module_name = index.canonical[path]
+            module_name = js_module_name(path) if is_js_path(path) else index.canonical[path]
             test_file = is_test_path(path)
             mod = Symbol(
                 revision_id=revision_id,
@@ -530,7 +677,8 @@ def analyze_revision(revision_id: int, repo_dir: Path, progress=None) -> dict[st
             s.execute(DependencyEdge.__table__.insert(), batch[start : start + 1000])
 
         failed = [p for p, pf in parsed.items() if pf.error]
-        ok = [file_ids[p] for p, pf in parsed.items() if not pf.error]
+        partial = [p for p, pf in parsed.items() if getattr(pf, "warning", None) and not pf.error]
+        ok = [file_ids[p] for p, pf in parsed.items() if not pf.error and p not in partial]
         if ok:
             for start in range(0, len(ok), 1000):
                 s.execute(
@@ -538,6 +686,12 @@ def analyze_revision(revision_id: int, repo_dir: Path, progress=None) -> dict[st
                     .where(File.id.in_(ok[start : start + 1000]))
                     .values(parse_status="ok")
                 )
+        if partial:
+            s.execute(
+                update(File)
+                .where(File.id.in_([file_ids[p] for p in partial]))
+                .values(parse_status="partial")
+            )
         if failed:
             s.execute(
                 update(File)
@@ -546,12 +700,17 @@ def analyze_revision(revision_id: int, repo_dir: Path, progress=None) -> dict[st
             )
 
     summary = {
-        "python_files": len(parsed),
+        "python_files": len(py_paths),
+        "js_files": len(js_paths),
         "parse_failed": len(failed),
         "parse_errors": {p: parsed[p].error for p in failed[:20]},
+        "parse_partial": len(partial),
+        "parse_warnings": {p: parsed[p].warning for p in partial[:20]},
         "symbols": len(sym_ids),
         "edges_by_type": dict(type_counts),
         "unresolved_calls": resolver.unresolved_calls,
+        "unresolved_js_imports": len(resolver.unresolved_js),
+        "unresolved_js_examples": resolver.unresolved_js[:10],
         "parse_seconds": round(t_parse, 3),
         "total_seconds": round(time.perf_counter() - t0, 3),
     }

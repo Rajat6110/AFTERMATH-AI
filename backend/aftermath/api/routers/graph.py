@@ -9,7 +9,14 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from aftermath.api.deps import get_repo_or_404
-from aftermath.db.models import DependencyEdge, File, Repository, Symbol
+from aftermath.db.models import (
+    ChangeAnalysis,
+    DependencyEdge,
+    File,
+    ImpactFinding,
+    Repository,
+    Symbol,
+)
 from aftermath.db.session import get_db
 from aftermath.graph.service import FileGraph, file_graph_view, get_file_graph
 
@@ -37,11 +44,19 @@ def graph(
     max_nodes: int = Query(300, alias="max", ge=10, le=5000),
     include_tests: bool = True,
     folder: str | None = None,
+    analysis: int | None = Query(None, description="Always include this analysis's blast cone"),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     repo = _ready(db, repo_id)
     if level == "file":
-        return file_graph_view(_graph(repo), max_nodes, include_tests, folder)
+        pinned: set[str] = set()
+        if analysis is not None:
+            a = db.get(ChangeAnalysis, analysis)
+            if a is not None and a.repository_id == repo.id:
+                pinned = {f["path"] for f in a.files} | set(
+                    db.scalars(select(ImpactFinding.path).where(ImpactFinding.analysis_id == a.id))
+                )
+        return file_graph_view(_graph(repo), max_nodes, include_tests, folder, pinned)
     return _symbol_graph(db, repo.latest_revision_id, max_nodes, include_tests, folder)
 
 

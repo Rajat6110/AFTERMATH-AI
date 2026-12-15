@@ -10,9 +10,9 @@ on each other, and shows which parts of the codebase a change could affect. See
 |---|---|
 | 1 · Foundation & repository ingestion | ✅ done |
 | 2 · Code intelligence & dependency explorer | ✅ done |
-| 3 · Change impact engine | planned |
-| 4 · AI investigation & test assistance | planned |
-| 5 · GitHub integration, more languages, production | planned |
+| 3 · Change impact engine | ✅ done |
+| 4 · AI investigation & test assistance | ✅ built; measurements with a real model pending an API key |
+| 5 · GitHub integration, more languages, production | in progress: JavaScript / TypeScript and GitHub App done; production pending |
 
 ## What works today
 
@@ -26,6 +26,19 @@ on each other, and shows which parts of the codebase a change could affect. See
   commits on hover.
 - **Repository page**: file tree, file viewer, language breakdown, commits, re-scan, remove.
 - **Audit log** of every repository access and scan; **Settings** page showing the rules in force.
+- **JavaScript and TypeScript** (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), parsed with
+  tree-sitter.
+  - **Module resolution:** relative imports, `index` files, `.js` specifiers that name `.ts`
+    sources, `tsconfig` / `jsconfig` `paths` and `baseUrl` (nearest config, comments allowed),
+    and workspace packages in monorepos.
+  - **Imports:** ES modules, `require()`, dynamic `import()`, and type-only imports (not counted
+    as load-time dependencies).
+  - **Graph:** barrel files with `export *` and renamed re-exports; calls, `new`, JSX components
+    and `extends` / `implements` edges; Jest/Vitest test files.
+  - **Change impact:** a tree-sitter outline tells cosmetic edits from real ones and detects
+    renames. Files with small syntax gaps (syntax newer than the grammar) are marked *partly
+    parsed* and still analysed.
+  - Settings lists what each language supports.
 - **Code intelligence (Python)**: every Python file is parsed with `ast` into classes, functions and
   methods, plus import, call, inheritance and test edges. Each edge records the line that created
   it and a confidence level (high, medium or low). Function-level and `TYPE_CHECKING` imports are
@@ -37,6 +50,77 @@ on each other, and shows which parts of the codebase a change could affect. See
   - An inspector showing who imports a file, what it imports, external packages, which tests
     reach it, and its symbols.
   - Clicking any evidence line opens the source with that line highlighted.
+- **Change analysis** (`/changes`): pick a commit, compare two branches (or shas), choose an open
+  pull request, or paste a unified diff.
+  - Changed lines are mapped to the functions, classes and methods they belong to. Each change is
+    classified as added, removed, renamed, signature changed, body changed, moved or cosmetic
+    (comments, docstrings and formatting only; these never count as impact).
+  - The **blast cone** walks the dependency graph backwards from what changed. Depth counts files
+    away, not symbols. It follows imports, calls, subclassing, decorator registration
+    (`@app.route`, `@router.get`, `@click.command`) and pytest fixtures (a test that takes a
+    `conftest.py` fixture depends on it).
+  - Every affected file shows the shortest chain back to the change, with the source line of each
+    link. Links guessed rather than resolved are labelled *inferred*. An example is a method called
+    on an instance of a changed class.
+  - **Risk** is low, medium or high from six scored factors: reach, interface change, shared module,
+    test coverage gap, churn and analysis confidence. Each factor shows its points and why.
+  - **Recommended tests**, nearest first, with a copyable `pytest` command. Test selection follows
+    the cone further than the affected-files list, because a missed test costs more than an
+    extra one.
+  - Unified and split diff views, with gutter markers on changed symbols. Secret files in a diff
+    are listed but their contents are never stored or shown.
+  - **Show on graph** overlays the cone on the explorer: changed files red, affected files orange,
+    fading with distance. The explorer's *Blast a diff* card analyses a recent commit in one click.
+- **AI investigation** (`/investigations`; needs one AI provider): *Investigate with AI* on a change
+  analysis runs five agents in order.
+  - **Repository analysis** writes an architecture brief, cached per revision.
+  - **Dependency mapping** reads the code behind each direct or inferred link and confirms or
+    rejects it.
+  - **Impact assessment** reports concrete consequences of the change.
+  - **Test generation** writes up to three pytest tests.
+  - **Review** drops unsupported claims and writes the summary.
+  - **Any of eleven providers**, chosen per investigation, with a model list loaded from the
+    provider:
+    - Anthropic (Claude, through its official SDK; default model `claude-opus-5-5`);
+    - OpenAI, Google Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral and Fireworks;
+    - local open-source models through Ollama;
+    - any OpenAI-compatible server or router (vLLM, LM Studio, LiteLLM, ...).
+
+    Models without enforced structured output get the schema in their instructions. Their answers
+    are parsed leniently, and they are asked again if an answer does not fit. Grounding is the same
+    for every model. Agents only have
+    read-only tools: read lines on either side of the change, symbols, callers and callees,
+    whole-word search, tests for a file, git log and blame, and fixtures. Repository text reaches
+    them fenced as data.
+  - **Grounding is enforced in code.** Every evidence reference (file, line, side, exact text) is
+    checked against the repository before and after the review. A finding with no reference that
+    matches is removed, and listed with the reason.
+  - A live timeline (Server-Sent Events) shows each agent, its progress notes and every tool call.
+    Token use and cost are tracked per agent against a per-investigation budget.
+  - The report has score cards, findings with clickable evidence (before/after code), open
+    questions and the removed claims. It exports as Markdown, JSON or PDF (print).
+  - Findings can be marked right or wrong. The share marked wrong is the measured mistake rate on
+    the Agents page.
+- **Generated tests** (`/tests`). Nothing runs until a person clicks *Approve & run*; the runner
+  itself refuses unapproved tests. Each run executes the test on both sides of the change in
+  Docker:
+  - no network, read-only workspace and root filesystem;
+  - CPU, memory and process limits, a non-root user and a timeout;
+  - secret files removed from the workspace.
+  The result says whether the test catches the change (passes before, fails after), guards
+  behaviour (passes on both), or is broken.
+- **GitHub App** (pull requests).
+  - A signed webhook (`/api/github/webhook`) analyses every opened or updated pull request on a
+    connected repository, and rescans after a push to the default branch.
+  - With the repository's permission, Aftermath posts a **check run**: risk, blast radius, the
+    top 3 findings, the tests to run and a link to the full report.
+  - **Review comments** are drafted from an investigation's findings, anchored to lines in the
+    diff, editable, and posted one at a time when a person clicks *Post*.
+  - Every GitHub write is off per repository until someone turns it on (repository page →
+    GitHub), and every write and webhook is in the audit log. Without an App,
+    `AFTERMATH_GITHUB_TOKEN` is used.
+- **Agents** (`/agents`): what each agent does, its tools and effort, average time and cost, and the
+  human-review mistake rate.
 
 ## Run it
 
@@ -81,10 +165,34 @@ All backend settings are environment variables prefixed `AFTERMATH_`:
 | `JOB_BACKEND` | `inline` | `inline` (thread pool) or `arq` (Redis worker) |
 | `REDIS_URL` | `redis://localhost:6379/0` | used when `JOB_BACKEND=arq` |
 | `GITHUB_TOKEN` | — | read-only token for private repositories |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | — | the Aftermath GitHub App (PEM; escaped `\n` is fine) for check runs and review comments |
+| `GITHUB_WEBHOOK_SECRET` | — | turns on `/api/github/webhook` and verifies every delivery |
+| `PUBLIC_URL` | `http://localhost:3000` | where people open Aftermath (links from GitHub) |
 | `ALLOWED_GIT_HOSTS` | `["github.com"]` | hosts the server may clone from |
 | `ALLOW_LOCAL_REPOS` | `false` | allow `file://` URLs (development and tests only) |
 | `CLONE_DEPTH` | `200` | commits of history fetched |
 | `MAX_FILE_BYTES` | `1000000` | larger files are listed but not read |
+| `IMPACT_MAX_DEPTH` | `3` | how many files away the affected-files list reaches |
+| `IMPACT_TEST_DEPTH` | `8` | how many files away test selection reaches |
+| `AI_PROVIDER` | `anthropic` | default provider when an investigation names none (the first configured one is used if this one is not) |
+| `AI_MODEL` | — | default model for `AI_PROVIDER` (Anthropic defaults to `claude-opus-5-5`; others need one) |
+| `ANTHROPIC_API_KEY` | — | Claude API key (`ANTHROPIC_API_KEY` without the prefix also works) |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | pinned, so an unrelated `ANTHROPIC_BASE_URL` never redirects the agents |
+| `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `TOGETHER_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `FIREWORKS_API_KEY` | — | keys for those providers; each also reads the unprefixed name (and Gemini reads `GOOGLE_API_KEY`) |
+| `OLLAMA_BASE_URL` | — | e.g. `http://localhost:11434/v1`: local open-source models, no key |
+| `CUSTOM_BASE_URL`, `CUSTOM_API_KEY` | — | any OpenAI-compatible server or router |
+| `AI_MAX_OUTPUT_TOKENS` | per provider | output limit per request |
+| `AI_PRICE_INPUT`, `AI_PRICE_OUTPUT` | — | USD per million tokens, for providers that do not report cost (Claude prices are built in; OpenRouter reports its own) |
+| `INVESTIGATION_TOKEN_BUDGET` | `800000` | input + output tokens per investigation, all agents together |
+| `AGENT_MAX_TURNS` | `16` | model calls per agent |
+| `SANDBOX` | `docker` | `docker` or `disabled`: whether approved generated tests can run |
+| `SANDBOX_IMAGE` | `python:3.13-slim` | base image for test runs |
+| `SANDBOX_TIMEOUT_SECONDS` / `SANDBOX_MEMORY` / `SANDBOX_CPUS` | `300` / `1g` / `1` | limits per run |
+| `SANDBOX_PIP_CERT` | — | CA bundle to trust while installing dependencies, behind a TLS-inspecting proxy |
+
+Running a generated test first builds an image with the project's dependencies; that `pip install`
+is the only step with network access. Test runs themselves have none. The worker needs access to a
+Docker daemon; in `docker compose` the sandbox is off by default for that reason.
 
 ## Tests
 
@@ -96,6 +204,29 @@ cd web && npm run lint && npm run build
 cd web && npm run e2e                             # browser test; needs the stack running and GitHub access
 ```
 
+Impact recall is measured two ways:
+
+- `backend/tests/test_impact.py` runs the hand-labelled scenarios in
+  `benchmarks/python_shop/changes.json` on every test run, and fails below 85% recall.
+- `benchmarks/mutation_recall.py` breaks real functions one at a time, runs the repository's own
+  tests, and checks that the test files that failed were the ones recommended. It runs the target's
+  test suite, so only point it at code you trust:
+
+```bash
+backend/.venv/bin/python benchmarks/mutation_recall.py /path/to/clean/clone \
+  --src backend/aftermath --tests-cwd backend --samples 40
+```
+
+AI investigations are measured by `benchmarks/investigation_eval.py`, which needs a key and spends
+real money. It runs Claude on each labelled scenario, approves and runs every generated test, and
+reports evidence checks, removed claims, tests green before the change, tests that catch it, time
+and cost. `--scripted` runs it free with the test agents, to check the script itself.
+
+```bash
+AFTERMATH_ANTHROPIC_API_KEY=... backend/.venv/bin/python benchmarks/investigation_eval.py \
+  --run-tests --out investigation-eval.json
+```
+
 ## Layout
 
 ```
@@ -104,11 +235,15 @@ backend/     FastAPI API, scan worker, analyzers (Python package `aftermath`)
   aftermath/ingest/    URL validation, safe git access, file filters, scan pipeline
   aftermath/analyzer/  Python parser, module resolution, symbol and edge extraction
   aftermath/graph/     dependency graph, cycles, clusters, centrality, health score
+  aftermath/impact/    diff parsing, change classification, blast cone, risk, test selection
+  aftermath/agents/    investigation pipeline, agent loop, evidence tools, prompts, grounding
+  aftermath/sandbox/   Docker runner for approved generated tests
+  aftermath/github/    GitHub App client, check runs, review comment drafts
   aftermath/jobs/      inline and Redis job runners
   aftermath/db/        SQLAlchemy models, sessions, audit trail
   alembic/             database migrations
   tests/
-web/         Next.js dashboard and dependency explorer (Sigma.js)
-benchmarks/  hand-labelled repositories that measure analyzer precision and recall
+web/         Next.js dashboard, dependency explorer (Sigma.js) and change analysis
+benchmarks/  hand-labelled repositories and change scenarios, plus the mutation recall script
 docker-compose.yml
 ```

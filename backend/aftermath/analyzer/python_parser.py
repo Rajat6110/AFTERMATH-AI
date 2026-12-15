@@ -23,6 +23,40 @@ class ParsedSymbol:
     signature: str | None
     docstring: str | None
     parent: str | None  # qualname of the enclosing class/function
+    params: list[str] = field(default_factory=list)  # functions: argument names
+    is_fixture: bool = False  # decorated with pytest's @fixture
+
+
+# Decorators that only wrap a function. Any other decorator on a module-level function is
+# treated as a registration (@app.route, @router.get, @click.command, @receiver, ...): the
+# module hands the function to something at import time.
+WRAPPING_DECORATORS = {
+    "overload",
+    "wraps",
+    "lru_cache",
+    "cache",
+    "cached",
+    "contextmanager",
+    "asynccontextmanager",
+    "staticmethod",
+    "classmethod",
+    "property",
+    "cached_property",
+    "abstractmethod",
+    "final",
+    "override",
+    "deprecated",
+    "singledispatch",
+    "total_ordering",
+    "dataclass",
+    "fixture",
+}
+
+
+def _decorator_name(deco: ast.expr) -> str | None:
+    """``fixture`` for ``@pytest.fixture`` and ``@pytest.fixture(scope=...)``."""
+    target = dotted(deco.func if isinstance(deco, ast.Call) else deco)
+    return target.split(".")[-1] if target else None
 
 
 @dataclass
@@ -49,6 +83,7 @@ class ParsedFile:
     imports: list[ImportRef] = field(default_factory=list)
     calls: list[Reference] = field(default_factory=list)
     bases: list[Reference] = field(default_factory=list)
+    registrations: list[Reference] = field(default_factory=list)
     error: str | None = None
 
 
@@ -131,10 +166,25 @@ class _Visitor(ast.NodeVisitor):
                 signature=_signature(node),
                 docstring=_first_line(ast.get_docstring(node)),
                 parent=self.scope or None,
+                params=[
+                    a.arg
+                    for a in (*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs)
+                    if a.arg not in ("self", "cls")
+                ],
+                is_fixture=any(_decorator_name(d) == "fixture" for d in node.decorator_list),
             )
         )
         for deco in node.decorator_list:
             self._decorator(deco)
+        if not self.stack and any(
+            (_decorator_name(d) or "fixture") not in WRAPPING_DECORATORS
+            and not (dotted(d.func if isinstance(d, ast.Call) else d) or "").startswith(
+                ("pytest.mark", "mark.")
+            )
+            for d in node.decorator_list
+        ):
+            # Registered at import time: the module itself uses the function.
+            self.out.registrations.append(Reference(node.name, node.lineno, ""))
         # Defaults and annotations are evaluated in the enclosing scope.
         for expr in [*node.args.defaults, *node.args.kw_defaults]:
             if expr is not None:
