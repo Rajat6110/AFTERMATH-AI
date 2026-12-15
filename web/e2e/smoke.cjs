@@ -259,6 +259,7 @@ function check(cond, msg) {
   await page.goto(`${BASE}/settings`);
   await page.getByText("Never read").waitFor();
   check(true, "settings page renders exclusion rules");
+  await page.locator('[data-testid="ai-providers"] tbody tr').nth(10).waitFor({ timeout: 15000 });
   const providerRows = await page.locator('[data-testid="ai-providers"] tbody tr').count();
   check(providerRows === 11, `settings lists the ${providerRows} supported AI providers`);
   await page.getByText("GitHub App", { exact: true }).waitFor();

@@ -469,6 +469,8 @@ Not built yet; moved to later phases:
 - **Ownership in the Inspector:** the CODEOWNERS rule covering the file (`.github/`, root or `docs/`; last match wins, gitignore-style patterns), and the top authors by commits in the fetched history.
 - **Hotspots over time:** on the dashboard and repository page. Files are ranked by commits × √(1 + importers) over the 12 weeks up to the latest commit, each with a weekly sparkline, plus change analyses per week with the high-risk share.
 
+- **Galaxy explorer:** the file graph is laid out as a spiral galaxy. The most depended-on files form the core, Louvain communities take segments of two arms, and links stay faint until a file is in focus. Motion: an intro burst, slow rotation while idle (off above 4,000 links), twinkling, and comets along focused links, blast cones and cycles. Reduced-motion preferences and a pause button turn it off.
+
 Not built: teams and workspaces (one installation is one team).
 
 ### Production readiness
