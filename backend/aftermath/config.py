@@ -37,6 +37,23 @@ class Settings(BaseSettings):
     # Test selection follows the cone further: a missed test costs more than an extra one.
     impact_test_depth: int = 8
 
+    # Phase 4: AI investigation. The key may also come from ANTHROPIC_API_KEY.
+    anthropic_api_key: str | None = Field(default=None, repr=False)
+    # Pinned, so an ANTHROPIC_BASE_URL meant for another tool never redirects the agents.
+    anthropic_base_url: str = "https://api.anthropic.com"
+    ai_model: str = "claude-opus-5-5"
+    investigation_token_budget: int = 800_000  # input + output tokens, all agents together
+    agent_max_turns: int = 16  # model calls per agent
+
+    # Sandbox for generated tests: "docker" or "disabled".
+    sandbox: str = "docker"
+    sandbox_image: str = "python:3.13-slim"
+    sandbox_timeout_seconds: int = 300
+    sandbox_memory: str = "1g"
+    sandbox_cpus: str = "1"
+    # A CA bundle to trust while installing dependencies, for networks whose proxy inspects TLS.
+    sandbox_pip_cert: str | None = None
+
     # HTTP
     cors_origins: list[str] = ["http://localhost:3000"]
 

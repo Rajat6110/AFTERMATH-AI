@@ -1,4 +1,6 @@
-/* End-to-end smoke test: Phase 1 ingestion, Phase 2 dependency explorer, Phase 3 change analysis.
+/* End-to-end smoke test: Phase 1 ingestion, Phase 2 dependency explorer, Phase 3 change analysis,
+ * Phase 4 investigation UI. The investigation report is rendered from a recorded fixture
+ * (e2e/fixtures/investigation.json: scripted agents, real sandbox run) so this test needs no API key.
  * Needs the API (with a worker) on :8000 and the web app on :3000, and network access to GitHub.
  * Usage: node e2e/smoke.cjs [screenshotDir]
  */
@@ -182,6 +184,58 @@ function check(cond, msg) {
   await page.getByRole("heading", { name: "Recent change analyses" }).waitFor();
   check(true, "overview lists recent change analyses");
 
+  // Phase 4: live pages against the real API.
+  const ai = await (await fetch(`${BASE}/api/ai/status`)).json();
+  await page.goto(`${BASE}/agents`);
+  await page.getByTestId("agent-card").nth(4).waitFor();
+  check((await page.getByTestId("agent-card").count()) === 5, "agents page lists the five agents");
+  await page.getByTestId("human-review").getByText("Mistake rate", { exact: true }).waitFor();
+  check(true, "agents page shows the human-review mistake rate");
+  await page.goto(`${BASE}/tests`);
+  await page.getByRole("heading", { name: "Generated tests" }).waitFor();
+  check(true, "generated tests page renders");
+  if (!ai.configured) {
+    await page.goto(`${BASE}/investigations`);
+    await page.getByText("AFTERMATH_ANTHROPIC_API_KEY").first().waitFor();
+    check(true, "investigations page explains the missing API key");
+    await page.goto(`${BASE}/changes`);
+    await page.locator('[data-testid="analysis-row"]').first().click();
+    await page.waitForSelector('button:has-text("Investigate with AI"):disabled', { timeout: 10000 });
+    check(true, "Investigate with AI is disabled without a key");
+  }
+
+  // Phase 4: the investigation report, rendered from the recorded fixture.
+  const fx = JSON.parse(fs.readFileSync(require("path").join(__dirname, "fixtures/investigation.json"), "utf8"));
+  const inv = fx.investigation;
+  const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
+  const stubbed = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  stubbed.on("pageerror", (e) => errors.push(String(e)));
+  await stubbed.route(`**/api/investigations/${inv.id}`, (r) => r.fulfill(json(inv)));
+  await stubbed.route(`**/api/investigations/${inv.id}/events**`, (r) => r.fulfill(json(fx.events)));
+  await stubbed.route(`**/api/analyses/${inv.analysis_id}`, (r) => r.fulfill(json(fx.analysis)));
+  await stubbed.route(`**/api/analyses/${inv.analysis_id}/source**`, (r) => r.fulfill(json(fx.source)));
+  await stubbed.goto(`${BASE}/investigations/${inv.id}`);
+  await stubbed.getByTestId("report-headline").waitFor({ timeout: 15000 });
+  await stubbed.locator('[data-testid="agent-timeline"] li[data-status="done"]').nth(4).waitFor({ timeout: 10000 });
+  const done = await stubbed.locator('[data-testid="agent-timeline"] li[data-status="done"]').count();
+  check(done === 5, `timeline shows all five agents finished (${done})`);
+  check((await stubbed.getByTestId("ai-finding").count()) === inv.findings.length, "report lists the verified findings");
+  await stubbed.getByTestId("evidence-summary").getByText(/removed/).waitFor();
+  check(true, "report states how many claims were removed for bad evidence");
+  await stubbed.getByText("Show removed claims").click();
+  await stubbed.getByText(inv.report.rejected_claims[0].title).waitFor();
+  check(true, "removed claims are listed with the reason");
+  await stubbed.getByTestId("generated-test").getByText(/Catches the change/).waitFor();
+  check(true, "generated test shows its sandbox result on both sides");
+  await stubbed.screenshot({ path: `${OUT}/p4-investigation.png`, fullPage: true });
+  await stubbed.getByTestId("ai-finding").first().getByRole("button", { name: /utils\/money\.py:2/ }).click();
+  await stubbed.getByRole("dialog").locator("tr.bg-accent\\/10", { hasText: ".3f" }).waitFor();
+  check(true, "evidence opens the code after the change at the cited line");
+  await stubbed.keyboard.press("Escape");
+  await stubbed.getByRole("button", { name: /Export/ }).click();
+  check((await stubbed.getByRole("menuitem").count()) === 3, "report exports as Markdown, JSON or PDF");
+  await stubbed.close();
+
   // Audit log.
   await page.goto(`${BASE}/audit`);
   await page.getByText("repo.scan.completed").first().waitFor({ timeout: 10000 });
@@ -197,7 +251,7 @@ function check(cond, msg) {
   const real = errors.filter((e) => !e.includes("favicon") && !e.includes("status of 422"));
   check(real.length === 0, `no browser errors (${real.join(" | ")})`);
   await browser.close();
-  console.log("Smoke test passed (phases 1, 2 and 3)");
+  console.log("Smoke test passed (phases 1 to 4)");
 })().catch((e) => {
   console.error(e);
   process.exit(1);

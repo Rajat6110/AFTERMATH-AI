@@ -11,7 +11,7 @@ on each other, and shows which parts of the codebase a change could affect. See
 | 1 · Foundation & repository ingestion | ✅ done |
 | 2 · Code intelligence & dependency explorer | ✅ done |
 | 3 · Change impact engine | ✅ done |
-| 4 · AI investigation & test assistance | planned |
+| 4 · AI investigation & test assistance | ✅ built; measurements with Claude pending an API key |
 | 5 · GitHub integration, more languages, production | planned |
 
 ## What works today
@@ -58,6 +58,37 @@ on each other, and shows which parts of the codebase a change could affect. See
     are listed but their contents are never stored or shown.
   - **Show on graph** overlays the cone on the explorer: changed files red, affected files orange,
     fading with distance. The explorer's *Blast a diff* card analyses a recent commit in one click.
+- **AI investigation** (`/investigations`; needs a Claude API key): *Investigate with AI* on a change
+  analysis runs five agents in order.
+  - **Repository analysis** writes an architecture brief, cached per revision.
+  - **Dependency mapping** reads the code behind each direct or inferred link and confirms or
+    rejects it.
+  - **Impact assessment** reports concrete consequences of the change.
+  - **Test generation** writes up to three pytest tests.
+  - **Review** drops unsupported claims and writes the summary.
+  - Agents use Claude (`claude-opus-5-5`) through the official Anthropic SDK. They only have
+    read-only tools: read lines on either side of the change, symbols, callers and callees,
+    whole-word search, tests for a file, git log and blame, and fixtures. Repository text reaches
+    them fenced as data.
+  - **Grounding is enforced in code.** Every evidence reference (file, line, side, exact text) is
+    checked against the repository before and after the review. A finding with no reference that
+    matches is removed, and listed with the reason.
+  - A live timeline (Server-Sent Events) shows each agent, its progress notes and every tool call.
+    Token use and cost are tracked per agent against a per-investigation budget.
+  - The report has score cards, findings with clickable evidence (before/after code), open
+    questions and the removed claims. It exports as Markdown, JSON or PDF (print).
+  - Findings can be marked right or wrong. The share marked wrong is the measured mistake rate on
+    the Agents page.
+- **Generated tests** (`/tests`). Nothing runs until a person clicks *Approve & run*; the runner
+  itself refuses unapproved tests. Each run executes the test on both sides of the change in
+  Docker:
+  - no network, read-only workspace and root filesystem;
+  - CPU, memory and process limits, a non-root user and a timeout;
+  - secret files removed from the workspace.
+  The result says whether the test catches the change (passes before, fails after), guards
+  behaviour (passes on both), or is broken.
+- **Agents** (`/agents`): what each agent does, its tools and effort, average time and cost, and the
+  human-review mistake rate.
 
 ## Run it
 
@@ -108,6 +139,19 @@ All backend settings are environment variables prefixed `AFTERMATH_`:
 | `MAX_FILE_BYTES` | `1000000` | larger files are listed but not read |
 | `IMPACT_MAX_DEPTH` | `3` | how many files away the affected-files list reaches |
 | `IMPACT_TEST_DEPTH` | `8` | how many files away test selection reaches |
+| `ANTHROPIC_API_KEY` | — | Claude API key for AI investigation (`ANTHROPIC_API_KEY` without the prefix also works) |
+| `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | pinned, so an unrelated `ANTHROPIC_BASE_URL` never redirects the agents |
+| `AI_MODEL` | `claude-opus-5-5` | model for every agent |
+| `INVESTIGATION_TOKEN_BUDGET` | `800000` | input + output tokens per investigation, all agents together |
+| `AGENT_MAX_TURNS` | `16` | model calls per agent |
+| `SANDBOX` | `docker` | `docker` or `disabled`: whether approved generated tests can run |
+| `SANDBOX_IMAGE` | `python:3.13-slim` | base image for test runs |
+| `SANDBOX_TIMEOUT_SECONDS` / `SANDBOX_MEMORY` / `SANDBOX_CPUS` | `300` / `1g` / `1` | limits per run |
+| `SANDBOX_PIP_CERT` | — | CA bundle to trust while installing dependencies, behind a TLS-inspecting proxy |
+
+Running a generated test first builds an image with the project's dependencies; that `pip install`
+is the only step with network access. Test runs themselves have none. The worker needs access to a
+Docker daemon; in `docker compose` the sandbox is off by default for that reason.
 
 ## Tests
 
@@ -132,6 +176,16 @@ backend/.venv/bin/python benchmarks/mutation_recall.py /path/to/clean/clone \
   --src backend/aftermath --tests-cwd backend --samples 40
 ```
 
+AI investigations are measured by `benchmarks/investigation_eval.py`, which needs a key and spends
+real money. It runs Claude on each labelled scenario, approves and runs every generated test, and
+reports evidence checks, removed claims, tests green before the change, tests that catch it, time
+and cost. `--scripted` runs it free with the test agents, to check the script itself.
+
+```bash
+AFTERMATH_ANTHROPIC_API_KEY=... backend/.venv/bin/python benchmarks/investigation_eval.py \
+  --run-tests --out investigation-eval.json
+```
+
 ## Layout
 
 ```
@@ -141,6 +195,8 @@ backend/     FastAPI API, scan worker, analyzers (Python package `aftermath`)
   aftermath/analyzer/  Python parser, module resolution, symbol and edge extraction
   aftermath/graph/     dependency graph, cycles, clusters, centrality, health score
   aftermath/impact/    diff parsing, change classification, blast cone, risk, test selection
+  aftermath/agents/    investigation pipeline, agent loop, evidence tools, prompts, grounding
+  aftermath/sandbox/   Docker runner for approved generated tests
   aftermath/jobs/      inline and Redis job runners
   aftermath/db/        SQLAlchemy models, sessions, audit trail
   alembic/             database migrations

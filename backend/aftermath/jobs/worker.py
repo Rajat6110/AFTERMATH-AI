@@ -9,9 +9,11 @@ from typing import Any
 from arq import run_worker
 from arq.connections import RedisSettings
 
+from aftermath.agents.pipeline import run_investigation
 from aftermath.config import get_settings
 from aftermath.impact.engine import run_analysis
 from aftermath.ingest.scanner import run_scan
+from aftermath.sandbox.runner import run_test
 
 
 async def scan_repository(ctx: dict[str, Any], run_id: int) -> None:
@@ -23,8 +25,16 @@ async def analyze_change(ctx: dict[str, Any], analysis_id: int) -> None:
     await asyncio.to_thread(run_analysis, analysis_id)
 
 
+async def investigate_change(ctx: dict[str, Any], investigation_id: int) -> None:
+    await asyncio.to_thread(run_investigation, investigation_id)
+
+
+async def run_generated_test(ctx: dict[str, Any], test_id: int) -> None:
+    await asyncio.to_thread(run_test, test_id)
+
+
 class WorkerSettings:
-    functions = [scan_repository, analyze_change]
+    functions = [scan_repository, analyze_change, investigate_change, run_generated_test]
     redis_settings = RedisSettings.from_dsn(get_settings().redis_url)
     max_jobs = 4
     job_timeout = 60 * 30

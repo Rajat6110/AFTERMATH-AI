@@ -144,7 +144,10 @@ def get_analysis(analysis_id: int, db: Session = Depends(get_db)):
             TestOut.model_validate(t)
             for t in db.scalars(
                 select(TestRecommendation)
-                .where(TestRecommendation.analysis_id == a.id)
+                .where(
+                    TestRecommendation.analysis_id == a.id,
+                    TestRecommendation.kind == "existing",
+                )
                 .order_by(TestRecommendation.rank)
             )
         ]

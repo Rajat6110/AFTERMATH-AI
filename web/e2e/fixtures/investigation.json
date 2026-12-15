@@ -1,0 +1,935 @@
+{
+ "_note": "UI test data recorded from Aftermath's scripted test agents (backend/tests/test_agents.py), not from Claude. The sandbox result is a real Docker run.",
+ "investigation": {
+  "id": 1,
+  "analysis_id": 1,
+  "repository_id": 1,
+  "status": "done",
+  "stage": "done",
+  "model": "claude-opus-5-5",
+  "error": null,
+  "input_tokens": 7000,
+  "output_tokens": 1400,
+  "cache_read_tokens": 0,
+  "cache_write_tokens": 0,
+  "cost_usd": 0.056,
+  "budget_tokens": 800000,
+  "created_at": "2026-12-15T11:27:51.520602",
+  "completed_at": "2026-12-15T11:27:51.598421",
+  "duration_ms": 75,
+  "headline": "Amounts now show three decimals.",
+  "findings_count": 1,
+  "repository_name": "local/python_shop",
+  "analysis_title": "Show amounts with three decimals",
+  "report": {
+   "headline": "Amounts now show three decimals.",
+   "summary_points": [
+    "charge() output changes."
+   ],
+   "open_questions": [
+    "Is three decimals intended?"
+   ],
+   "confidence": "high",
+   "confidence_reason": "One direct caller, verified.",
+   "agents": {
+    "repository_analysis": {
+     "status": "done",
+     "duration_ms": 6,
+     "tool_calls": 1,
+     "input_tokens": 2000,
+     "output_tokens": 400,
+     "cost_usd": 0.016,
+     "model": "claude-opus-5-5"
+    },
+    "dependency_mapping": {
+     "status": "done",
+     "duration_ms": 2,
+     "tool_calls": 0,
+     "input_tokens": 1000,
+     "output_tokens": 200,
+     "cost_usd": 0.008,
+     "model": "claude-opus-5-5"
+    },
+    "impact_assessment": {
+     "status": "done",
+     "duration_ms": 8,
+     "tool_calls": 1,
+     "input_tokens": 2000,
+     "output_tokens": 400,
+     "cost_usd": 0.016,
+     "model": "claude-opus-5-5"
+    },
+    "test_generation": {
+     "status": "done",
+     "duration_ms": 2,
+     "tool_calls": 0,
+     "input_tokens": 1000,
+     "output_tokens": 200,
+     "cost_usd": 0.008,
+     "model": "claude-opus-5-5"
+    },
+    "review": {
+     "status": "done",
+     "duration_ms": 2,
+     "tool_calls": 0,
+     "input_tokens": 1000,
+     "output_tokens": 200,
+     "cost_usd": 0.008,
+     "model": "claude-opus-5-5"
+    }
+   },
+   "rejected_claims": [
+    {
+     "path": "src/shop/api.py",
+     "line": 3,
+     "severity": "high",
+     "title": "Handler.render crashes",
+     "explanation": "A made-up claim.",
+     "evidence": [],
+     "reason": "src/shop/api.py:3 (head): line 3 of src/shop/api.py (head) reads: from shop import User, charge"
+    },
+    {
+     "path": "src/shop/api.py",
+     "line": 3,
+     "severity": "high",
+     "title": "Still invented",
+     "explanation": "A made-up claim.",
+     "evidence": [],
+     "reason": "src/shop/api.py:3 (head): line 3 of src/shop/api.py (head) reads: from shop import User, charge"
+    }
+   ],
+   "evidence": {
+    "refs": 6,
+    "verified": 4
+   },
+   "verdicts": [
+    {
+     "path": "src/shop/services/billing.py",
+     "verdict": "confirmed",
+     "reason": "calls fmt",
+     "evidence": [
+      {
+       "path": "src/shop/services/billing.py",
+       "line": 8,
+       "side": "base",
+       "quote": "amount = m.fmt(order.total())"
+      }
+     ]
+    }
+   ],
+   "brief": {
+    "summary": "A small shop.",
+    "key_modules": [],
+    "conventions": [
+     "pytest"
+    ]
+   },
+   "early_exit": false
+  },
+  "analysis": {
+   "id": 1,
+   "repository_id": 1,
+   "kind": "diff",
+   "title": "Show amounts with three decimals",
+   "base_ref": null,
+   "head_ref": null,
+   "base_sha": null,
+   "head_sha": null,
+   "pr_number": null,
+   "status": "done",
+   "stage": "done",
+   "error": null,
+   "files_changed": 1,
+   "additions": 1,
+   "deletions": 1,
+   "risk_level": "medium",
+   "risk_score": 30,
+   "summary": {
+    "direct": 1,
+    "transitive": 3,
+    "affected_files": 4,
+    "affected_tests": 1,
+    "recommended_tests": 1,
+    "changed_symbols": 1,
+    "seeds": 1,
+    "by_depth": {
+     "1": 1,
+     "2": 2,
+     "3": 1
+    },
+    "max_depth": 3,
+    "test_depth": 8,
+    "graph_revision": "203ff7350021d018bd9588936fb4fd95646e2c04",
+    "truncated": false,
+    "warnings": [],
+    "parse_failed": []
+   },
+   "created_at": "2026-12-15T11:27:51.468813",
+   "completed_at": "2026-12-15T11:27:51.501020",
+   "duration_ms": 29,
+   "repository_name": "local/python_shop"
+  },
+  "findings": [
+   {
+    "id": 1,
+    "path": "src/shop/services/billing.py",
+    "line": 8,
+    "severity": "medium",
+    "title": "charge() now formats amounts with three decimals",
+    "explanation": "charge() returns m.fmt(...), and fmt now uses three decimals.",
+    "evidence": [
+     {
+      "path": "src/shop/utils/money.py",
+      "line": 2,
+      "side": "head",
+      "quote": "return f\"{value:.3f}\""
+     },
+     {
+      "path": "src/shop/services/billing.py",
+      "line": 8,
+      "side": "head",
+      "quote": "amount = m.fmt(order.total())"
+     }
+    ],
+    "human_verdict": null
+   }
+  ],
+  "tests": [
+   {
+    "id": 2,
+    "analysis_id": 1,
+    "investigation_id": 1,
+    "test_path": "tests/test_fmt.py",
+    "kind": "generated",
+    "rationale": "Pins two decimals.",
+    "status": "failed",
+    "code": "from shop.utils.money import fmt\n\n\ndef test_fmt_two_decimals():\n    assert fmt(3) == \"3.00\"\n",
+    "evidence": [
+     {
+      "path": "src/shop/utils/money.py",
+      "line": 2,
+      "side": "head",
+      "quote": "return f\"{value:.3f}\""
+     }
+    ],
+    "results": {
+     "base": {
+      "exit_code": 0,
+      "timed_out": false,
+      "duration_ms": 460,
+      "tests": 1,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0,
+      "output": ".                                                                        [100%]\n1 passed in 0.01s\n",
+      "outcome": "passed"
+     },
+     "head": {
+      "exit_code": 1,
+      "timed_out": false,
+      "duration_ms": 427,
+      "tests": 1,
+      "failures": 1,
+      "errors": 0,
+      "skipped": 0,
+      "output": "F                                                                        [100%]\n=================================== FAILURES ===================================\n____________________________ test_fmt_two_decimals _____________________________\n\n    def test_fmt_two_decimals():\n>       assert fmt(3) == \"3.00\"\nE       AssertionError: assert '3.000' == '3.00'\nE         \nE         - 3.00\nE         + 3.000\nE         ?     +\n\ntests/test_fmt.py:5: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_fmt.py::test_fmt_two_decimals - AssertionError: assert '3.0...\n1 failed in 0.02s\n",
+      "outcome": "failed"
+     },
+     "verdict": "catches",
+     "verdict_text": "Catches the change: passes before it, fails after it."
+    },
+    "log": "Reusing dependency image aftermath-sandbox:r1-92ff6c7f1a1c.\n$ pytest tests/test_fmt.py  # base side\n.                                                                        [100%]\n1 passed in 0.01s\n\n$ pytest tests/test_fmt.py  # head side\nF                                                                        [100%]\n=================================== FAILURES ===================================\n____________________________ test_fmt_two_decimals _____________________________\n\n    def test_fmt_two_decimals():\n>       assert fmt(3) == \"3.00\"\nE       AssertionError: assert '3.000' == '3.00'\nE         \nE         - 3.00\nE         + 3.000\nE         ?     +\n\ntests/test_fmt.py:5: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_fmt.py::test_fmt_two_decimals - AssertionError: assert '3.0...\n1 failed in 0.02s\n",
+    "approved_at": "2026-12-15T11:27:51.615216",
+    "started_at": "2026-12-15T11:27:51.618673",
+    "finished_at": "2026-12-15T11:27:52.644073",
+    "repository_name": "local/python_shop",
+    "analysis_title": "Show amounts with three decimals"
+   }
+  ]
+ },
+ "events": [
+  {
+   "seq": 1,
+   "type": "agent_started",
+   "agent": "repository_analysis",
+   "data": {
+    "effort": "low",
+    "tools": [
+     "get_module",
+     "get_symbol",
+     "read_lines",
+     "list_fixtures",
+     "read_test_file"
+    ]
+   },
+   "created_at": "2026-12-15T11:27:51.537349"
+  },
+  {
+   "seq": 2,
+   "type": "usage",
+   "agent": "repository_analysis",
+   "data": {
+    "turn": 1,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.539360"
+  },
+  {
+   "seq": 3,
+   "type": "tool_call",
+   "agent": "repository_analysis",
+   "data": {
+    "tool": "get_module",
+    "input": {
+     "path": "src/shop/utils/money.py"
+    },
+    "ok": true,
+    "ms": 1,
+    "preview": "{\n \"path\": \"src/shop/utils/money.py\",\n \"imported_by\": 1,\n \"imports\": 0,\n \"symbols\": [\n  {\n   \"name\": \"shop.utils.money\",\n   \"kind\": \"module\",\n   \"lines\": \"1-2\",\n   \"signature\": null\n  },\n  {\n   \"name\": \"shop.utils.money.fmt\",\n   \"kind\": \"function\",\n   \"lines\": \"1-2\",\n   \"signature\": \"def fmt(value: "
+   },
+   "created_at": "2026-12-15T11:27:51.542151"
+  },
+  {
+   "seq": 4,
+   "type": "usage",
+   "agent": "repository_analysis",
+   "data": {
+    "turn": 2,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.543599"
+  },
+  {
+   "seq": 5,
+   "type": "progress",
+   "agent": "repository_analysis",
+   "data": {
+    "text": "Wrapping up."
+   },
+   "created_at": "2026-12-15T11:27:51.544463"
+  },
+  {
+   "seq": 6,
+   "type": "agent_done",
+   "agent": "repository_analysis",
+   "data": {
+    "status": "done",
+    "duration_ms": 6,
+    "tool_calls": 1,
+    "input_tokens": 2000,
+    "output_tokens": 400,
+    "cost_usd": 0.016,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.545391"
+  },
+  {
+   "seq": 7,
+   "type": "agent_started",
+   "agent": "dependency_mapping",
+   "data": {
+    "effort": "medium",
+    "tools": [
+     "read_lines",
+     "get_callers",
+     "get_callees",
+     "find_usages",
+     "get_symbol"
+    ]
+   },
+   "created_at": "2026-12-15T11:27:51.551308"
+  },
+  {
+   "seq": 8,
+   "type": "usage",
+   "agent": "dependency_mapping",
+   "data": {
+    "turn": 1,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.553295"
+  },
+  {
+   "seq": 9,
+   "type": "progress",
+   "agent": "dependency_mapping",
+   "data": {
+    "text": "Wrapping up."
+   },
+   "created_at": "2026-12-15T11:27:51.554279"
+  },
+  {
+   "seq": 10,
+   "type": "agent_done",
+   "agent": "dependency_mapping",
+   "data": {
+    "status": "done",
+    "duration_ms": 2,
+    "tool_calls": 0,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.555240"
+  },
+  {
+   "seq": 11,
+   "type": "agent_started",
+   "agent": "impact_assessment",
+   "data": {
+    "effort": "high",
+    "tools": [
+     "read_lines",
+     "get_callers",
+     "get_callees",
+     "find_usages",
+     "get_symbol",
+     "get_tests_for",
+     "git_log",
+     "git_blame"
+    ]
+   },
+   "created_at": "2026-12-15T11:27:51.559427"
+  },
+  {
+   "seq": 12,
+   "type": "usage",
+   "agent": "impact_assessment",
+   "data": {
+    "turn": 1,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.561927"
+  },
+  {
+   "seq": 13,
+   "type": "tool_call",
+   "agent": "impact_assessment",
+   "data": {
+    "tool": "read_lines",
+    "input": {
+     "path": "src/shop/services/billing.py",
+     "start_line": 1,
+     "end_line": 20,
+     "side": "head"
+    },
+    "ok": true,
+    "ms": 2,
+    "preview": "src/shop/services/billing.py (head)\n    1  import shop.utils.log\n    2  from shop.utils import money as m\n    3  \n    4  from ..models import Order\n    5  \n    6  \n    7  def charge(order: Order) -> str:\n    8      amount = m.fmt(order.total())\n    9      shop.utils.log.info(f\"charged {amount}\")\n   "
+   },
+   "created_at": "2026-12-15T11:27:51.565645"
+  },
+  {
+   "seq": 14,
+   "type": "usage",
+   "agent": "impact_assessment",
+   "data": {
+    "turn": 2,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.567529"
+  },
+  {
+   "seq": 15,
+   "type": "progress",
+   "agent": "impact_assessment",
+   "data": {
+    "text": "Wrapping up."
+   },
+   "created_at": "2026-12-15T11:27:51.568549"
+  },
+  {
+   "seq": 16,
+   "type": "agent_done",
+   "agent": "impact_assessment",
+   "data": {
+    "status": "done",
+    "duration_ms": 8,
+    "tool_calls": 1,
+    "input_tokens": 2000,
+    "output_tokens": 400,
+    "cost_usd": 0.016,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.569643"
+  },
+  {
+   "seq": 17,
+   "type": "finding",
+   "agent": "impact_assessment",
+   "data": {
+    "title": "charge() now formats amounts with three decimals",
+    "path": "src/shop/services/billing.py",
+    "severity": "medium"
+   },
+   "created_at": "2026-12-15T11:27:51.576384"
+  },
+  {
+   "seq": 18,
+   "type": "claim_rejected",
+   "agent": "impact_assessment",
+   "data": {
+    "title": "Handler.render crashes",
+    "reason": "src/shop/api.py:3 (head): line 3 of src/shop/api.py (head) reads: from shop import User, charge"
+   },
+   "created_at": "2026-12-15T11:27:51.577382"
+  },
+  {
+   "seq": 19,
+   "type": "agent_started",
+   "agent": "test_generation",
+   "data": {
+    "effort": "medium",
+    "tools": [
+     "read_test_file",
+     "list_fixtures",
+     "read_lines",
+     "get_symbol",
+     "get_tests_for"
+    ]
+   },
+   "created_at": "2026-12-15T11:27:51.579543"
+  },
+  {
+   "seq": 20,
+   "type": "usage",
+   "agent": "test_generation",
+   "data": {
+    "turn": 1,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.581329"
+  },
+  {
+   "seq": 21,
+   "type": "progress",
+   "agent": "test_generation",
+   "data": {
+    "text": "Wrapping up."
+   },
+   "created_at": "2026-12-15T11:27:51.582503"
+  },
+  {
+   "seq": 22,
+   "type": "agent_done",
+   "agent": "test_generation",
+   "data": {
+    "status": "done",
+    "duration_ms": 2,
+    "tool_calls": 0,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.583709"
+  },
+  {
+   "seq": 23,
+   "type": "agent_started",
+   "agent": "review",
+   "data": {
+    "effort": "medium",
+    "tools": [
+     "verify_evidence",
+     "read_lines"
+    ]
+   },
+   "created_at": "2026-12-15T11:27:51.590809"
+  },
+  {
+   "seq": 24,
+   "type": "usage",
+   "agent": "review",
+   "data": {
+    "turn": 1,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cache_read_tokens": 0,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.592617"
+  },
+  {
+   "seq": 25,
+   "type": "progress",
+   "agent": "review",
+   "data": {
+    "text": "Wrapping up."
+   },
+   "created_at": "2026-12-15T11:27:51.593689"
+  },
+  {
+   "seq": 26,
+   "type": "agent_done",
+   "agent": "review",
+   "data": {
+    "status": "done",
+    "duration_ms": 2,
+    "tool_calls": 0,
+    "input_tokens": 1000,
+    "output_tokens": 200,
+    "cost_usd": 0.008,
+    "model": "claude-opus-5-5"
+   },
+   "created_at": "2026-12-15T11:27:51.594796"
+  },
+  {
+   "seq": 27,
+   "type": "done",
+   "agent": null,
+   "data": {
+    "findings": 1,
+    "tests": 1
+   },
+   "created_at": "2026-12-15T11:27:51.601871"
+  }
+ ],
+ "analysis": {
+  "id": 1,
+  "repository_id": 1,
+  "kind": "diff",
+  "title": "Show amounts with three decimals",
+  "base_ref": null,
+  "head_ref": null,
+  "base_sha": null,
+  "head_sha": null,
+  "pr_number": null,
+  "status": "done",
+  "stage": "done",
+  "error": null,
+  "files_changed": 1,
+  "additions": 1,
+  "deletions": 1,
+  "risk_level": "medium",
+  "risk_score": 30,
+  "summary": {
+   "direct": 1,
+   "transitive": 3,
+   "affected_files": 4,
+   "affected_tests": 1,
+   "recommended_tests": 1,
+   "changed_symbols": 1,
+   "seeds": 1,
+   "by_depth": {
+    "1": 1,
+    "2": 2,
+    "3": 1
+   },
+   "max_depth": 3,
+   "test_depth": 8,
+   "graph_revision": "203ff7350021d018bd9588936fb4fd95646e2c04",
+   "truncated": false,
+   "warnings": [],
+   "parse_failed": []
+  },
+  "created_at": "2026-12-15T11:27:51.468813",
+  "completed_at": "2026-12-15T11:27:51.501020",
+  "duration_ms": 29,
+  "repository_name": "local/python_shop",
+  "files": [
+   {
+    "path": "src/shop/utils/money.py",
+    "old_path": "src/shop/utils/money.py",
+    "status": "modified",
+    "additions": 1,
+    "deletions": 1,
+    "language": "Python",
+    "analysed": true,
+    "note": null
+   }
+  ],
+  "risk_factors": [
+   {
+    "key": "reach",
+    "name": "Reach",
+    "points": 8,
+    "max": 30,
+    "value": "1 direct \u00b7 3 transitive",
+    "detail": "4 source files depend on the changed code (11 Python files in the repository)."
+   },
+   {
+    "key": "interface",
+    "name": "Interface change",
+    "points": 0,
+    "max": 25,
+    "value": "0",
+    "detail": "No public function, class or method was removed, renamed or re-signed."
+   },
+   {
+    "key": "shared",
+    "name": "Shared module",
+    "points": 9,
+    "max": 15,
+    "value": "1",
+    "detail": "src/shop/utils/money.py is the #5 most-imported file (1 files import it)."
+   },
+   {
+    "key": "coverage",
+    "name": "Test coverage gap",
+    "points": 12,
+    "max": 15,
+    "value": "20%",
+    "detail": "1 of 5 changed or affected source files are imported, called or subclassed by at least one test."
+   },
+   {
+    "key": "churn",
+    "name": "Churn",
+    "points": 1,
+    "max": 10,
+    "value": "1.0",
+    "detail": "Each changed file was touched by 1.0 of the last 1 commits on average."
+   },
+   {
+    "key": "confidence",
+    "name": "Analysis confidence",
+    "points": 0,
+    "max": 5,
+    "value": "0%",
+    "detail": "0 of 5 affected files are reached only through inferred links."
+   }
+  ],
+  "diff_truncated": false,
+  "changed_symbols": [
+   {
+    "id": 1,
+    "symbol_id": 23,
+    "path": "src/shop/utils/money.py",
+    "qualified_name": "fmt",
+    "kind": "function",
+    "change_kind": "body_changed",
+    "old_path": null,
+    "old_name": null,
+    "old_signature": "def fmt(value: float) -> str",
+    "new_signature": "def fmt(value: float) -> str",
+    "old_start": 1,
+    "old_end": 2,
+    "new_start": 1,
+    "new_end": 2,
+    "is_public": true,
+    "dependants": 1
+   }
+  ],
+  "findings": [
+   {
+    "id": 1,
+    "path": "src/shop/services/billing.py",
+    "depth": 1,
+    "is_test": false,
+    "confirmed": true,
+    "severity": "direct",
+    "explanation": "charge() calls fmt(); fmt was changed",
+    "evidence": [
+     {
+      "from": "src/shop/services/billing.py::charge",
+      "to": "src/shop/utils/money.py::fmt",
+      "via": "calls",
+      "confidence": "high",
+      "path": "src/shop/services/billing.py",
+      "line": 8,
+      "evidence": "amount = m.fmt(order.total())",
+      "inferred": false
+     }
+    ],
+    "symbols": [
+     "charge"
+    ],
+    "source": "rules",
+    "verified": false
+   },
+   {
+    "id": 2,
+    "path": "src/shop/__init__.py",
+    "depth": 2,
+    "is_test": false,
+    "confirmed": true,
+    "severity": "transitive",
+    "explanation": "__init__.py (module level) imports charge() \u2192 charge() calls fmt(); fmt was changed",
+    "evidence": [
+     {
+      "from": "src/shop/services/billing.py::charge",
+      "to": "src/shop/utils/money.py::fmt",
+      "via": "calls",
+      "confidence": "high",
+      "path": "src/shop/services/billing.py",
+      "line": 8,
+      "evidence": "amount = m.fmt(order.total())",
+      "inferred": false
+     },
+     {
+      "from": "src/shop/__init__.py",
+      "to": "src/shop/services/billing.py::charge",
+      "via": "imports",
+      "confidence": "high",
+      "path": "src/shop/__init__.py",
+      "line": 2,
+      "evidence": "from .services.billing import charge",
+      "inferred": false
+     }
+    ],
+    "symbols": [],
+    "source": "rules",
+    "verified": false
+   },
+   {
+    "id": 3,
+    "path": "src/shop/api.py",
+    "depth": 2,
+    "is_test": false,
+    "confirmed": true,
+    "severity": "transitive",
+    "explanation": "Handler.handle() calls charge() \u2192 charge() calls fmt(); fmt was changed",
+    "evidence": [
+     {
+      "from": "src/shop/services/billing.py::charge",
+      "to": "src/shop/utils/money.py::fmt",
+      "via": "calls",
+      "confidence": "high",
+      "path": "src/shop/services/billing.py",
+      "line": 8,
+      "evidence": "amount = m.fmt(order.total())",
+      "inferred": false
+     },
+     {
+      "from": "src/shop/api.py::Handler.handle",
+      "to": "src/shop/services/billing.py::charge",
+      "via": "calls",
+      "confidence": "high",
+      "path": "src/shop/api.py",
+      "line": 18,
+      "evidence": "result = billing.charge(self.load())",
+      "inferred": false
+     }
+    ],
+    "symbols": [
+     "Handler.handle"
+    ],
+    "source": "rules",
+    "verified": false
+   },
+   {
+    "id": 4,
+    "path": "tests/test_billing.py",
+    "depth": 2,
+    "is_test": true,
+    "confirmed": true,
+    "severity": "transitive",
+    "explanation": "test_charge() calls charge() \u2192 charge() calls fmt(); fmt was changed",
+    "evidence": [
+     {
+      "from": "src/shop/services/billing.py::charge",
+      "to": "src/shop/utils/money.py::fmt",
+      "via": "calls",
+      "confidence": "high",
+      "path": "src/shop/services/billing.py",
+      "line": 8,
+      "evidence": "amount = m.fmt(order.total())",
+      "inferred": false
+     },
+     {
+      "from": "tests/test_billing.py::test_charge",
+      "to": "src/shop/services/billing.py::charge",
+      "via": "calls",
+      "confidence": "high",
+      "path": "tests/test_billing.py",
+      "line": 6,
+      "evidence": "assert charge(Order(lines=(1, 2))) == \"3.00\"",
+      "inferred": false
+     }
+    ],
+    "symbols": [
+     "test_charge"
+    ],
+    "source": "rules",
+    "verified": false
+   },
+   {
+    "id": 5,
+    "path": "src/shop/cli.py",
+    "depth": 3,
+    "is_test": false,
+    "confirmed": true,
+    "severity": "transitive",
+    "explanation": "cli.py (module level) imports api.py (module level) \u2192 api.py (module level) imports charge() \u2192 charge() calls fmt(); fmt was changed",
+    "evidence": [
+     {
+      "from": "src/shop/services/billing.py::charge",
+      "to": "src/shop/utils/money.py::fmt",
+      "via": "calls",
+      "confidence": "high",
+      "path": "src/shop/services/billing.py",
+      "line": 8,
+      "evidence": "amount = m.fmt(order.total())",
+      "inferred": false
+     },
+     {
+      "from": "src/shop/api.py",
+      "to": "src/shop/services/billing.py::charge",
+      "via": "imports",
+      "confidence": "high",
+      "path": "src/shop/api.py",
+      "line": 3,
+      "evidence": "from shop import User, charge",
+      "inferred": false
+     },
+     {
+      "from": "src/shop/cli.py",
+      "to": "src/shop/api.py",
+      "via": "imports",
+      "confidence": "high",
+      "path": "src/shop/cli.py",
+      "line": 1,
+      "evidence": "from shop.api import *  # noqa: F403",
+      "inferred": false
+     }
+    ],
+    "symbols": [],
+    "source": "rules",
+    "verified": false
+   }
+  ],
+  "tests": [
+   {
+    "id": 1,
+    "test_path": "tests/test_billing.py",
+    "kind": "existing",
+    "rationale": "test_charge() calls charge() \u2192 charge() calls fmt(); fmt was changed",
+    "depth": 2,
+    "rank": 0,
+    "status": "recommended"
+   }
+  ]
+ },
+ "source": {
+  "path": "src/shop/utils/money.py",
+  "side": "head",
+  "content": "def fmt(value: float) -> str:\n    return f\"{value:.3f}\"\n",
+  "truncated": false
+ }
+}

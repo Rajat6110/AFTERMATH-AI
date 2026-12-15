@@ -2,7 +2,17 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
-import type { AnalysisBrief, AnalysisDetail, Health, Overview, Repo } from "./types";
+import type {
+  AiStatus,
+  AnalysisBrief,
+  AnalysisDetail,
+  GeneratedTest,
+  Health,
+  InvestigationBrief,
+  InvestigationDetail,
+  Overview,
+  Repo,
+} from "./types";
 
 const isActive = (r: Repo) =>
   r.latest_run?.status === "queued" || r.latest_run?.status === "running";
@@ -58,5 +68,47 @@ export function useAnalysis(id: number) {
     queryFn: () => api.get<AnalysisDetail>(`/api/analyses/${id}`),
     refetchInterval: (q) => (analysisActive(q.state.data) ? 800 : false),
     enabled: id > 0,
+  });
+}
+
+export function useAiStatus() {
+  return useQuery({
+    queryKey: ["ai-status"],
+    queryFn: () => api.get<AiStatus>("/api/ai/status"),
+    staleTime: 30_000,
+  });
+}
+
+export function useInvestigations(params: { analysisId?: number; limit?: number } = {}) {
+  const q = new URLSearchParams();
+  if (params.analysisId) q.set("analysis_id", String(params.analysisId));
+  q.set("limit", String(params.limit ?? 50));
+  return useQuery({
+    queryKey: ["investigations", params.analysisId ?? "all", params.limit ?? 50],
+    queryFn: () => api.get<InvestigationBrief[]>(`/api/investigations?${q}`),
+    refetchInterval: (query) => ((query.state.data ?? []).some(analysisActive) ? 1500 : 20_000),
+  });
+}
+
+export function useInvestigation(id: number) {
+  return useQuery({
+    queryKey: ["investigation", id],
+    queryFn: () => api.get<InvestigationDetail>(`/api/investigations/${id}`),
+    refetchInterval: (q) => {
+      const d = q.state.data;
+      if (!d) return false;
+      if (analysisActive(d)) return 2000;
+      return d.tests.some((t) => t.status === "approved" || t.status === "running") ? 1500 : false;
+    },
+    enabled: id > 0,
+  });
+}
+
+export function useGeneratedTests(status?: string) {
+  return useQuery({
+    queryKey: ["generated-tests", status ?? "all"],
+    queryFn: () => api.get<GeneratedTest[]>(`/api/tests${status ? `?status=${status}` : ""}`),
+    refetchInterval: (q) =>
+      (q.state.data ?? []).some((t) => t.status === "approved" || t.status === "running") ? 1500 : 20_000,
   });
 }

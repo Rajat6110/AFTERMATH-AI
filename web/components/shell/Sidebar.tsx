@@ -21,12 +21,12 @@ const WORKSPACE: Item[] = [
   { href: "/", label: "Overview", icon: LayoutGrid },
   { href: "/explorer", label: "Explorer", icon: Waypoints },
   { href: "/changes", label: "Changes", icon: GitCompareArrows },
-  { href: "/investigations", label: "Investigations", icon: Sparkles, phase: 4 },
-  { href: "/tests", label: "Tests", icon: FlaskConical, phase: 4 },
+  { href: "/investigations", label: "Investigations", icon: Sparkles },
+  { href: "/tests", label: "Tests", icon: FlaskConical },
 ];
 
 const SYSTEM: Item[] = [
-  { href: "/agents", label: "Agents", icon: Bot, phase: 4 },
+  { href: "/agents", label: "Agents", icon: Bot },
   { href: "/audit", label: "Audit log", icon: ScrollText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
@@ -62,7 +62,7 @@ export function Sidebar() {
   const { data } = useOverview();
   const scanning = (data?.active_runs ?? 0) > 0;
   return (
-    <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-bg md:flex">
+    <aside className="app-chrome sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-bg md:flex">
       <Link href="/" className="flex items-center gap-3 border-b border-line px-5 py-5">
         <span className="relative flex h-9 w-9 items-center justify-center rounded-lg border border-accent/40 bg-accent/10">
           <span className="h-3 w-3 rounded-full border-2 border-accent" />
@@ -95,7 +95,7 @@ export function Sidebar() {
           </div>
         </div>
       </nav>
-      <p className="border-t border-line px-5 py-4 font-mono text-[11px] text-faint">v0.3 · phase 3</p>
+      <p className="border-t border-line px-5 py-4 font-mono text-[11px] text-faint">v0.4 · phase 4</p>
     </aside>
   );
 }

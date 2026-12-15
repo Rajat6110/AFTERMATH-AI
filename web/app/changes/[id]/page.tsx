@@ -10,6 +10,7 @@ import { BlastPanel } from "@/components/changes/BlastPanel";
 import { ChangedSymbols } from "@/components/changes/ChangedSymbols";
 import { DiffView } from "@/components/changes/DiffView";
 import { analysisKindLabel, analysisTitle, Delta, refLine, RiskChip } from "@/components/changes/meta";
+import { InvestigateButton } from "@/components/investigations/InvestigateButton";
 import { FilePreview } from "@/components/repos/FilePreview";
 import { Button, EmptyState, Spinner } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
@@ -94,6 +95,7 @@ export default function AnalysisPage() {
             </p>
           </div>
           <div className="flex items-center gap-2">
+            {a.status === "done" && <InvestigateButton analysisId={a.id} />}
             {a.status === "done" && (
               <Link href={`/explorer?repo=${a.repository_id}&analysis=${a.id}`}>
                 <Button variant="primary">

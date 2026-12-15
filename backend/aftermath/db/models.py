@@ -13,6 +13,7 @@ from sqlalchemy import (
     JSON,
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -303,4 +304,99 @@ class TestRecommendation(Base):
     rationale: Mapped[str] = mapped_column(Text)
     depth: Mapped[int] = mapped_column(Integer, default=1)
     rank: Mapped[int] = mapped_column(Integer, default=0)
+    # recommended (existing tests) | proposed | approved | running | passed | failed | errored
+    # | rejected (generated tests). Nothing runs until a person approves it.
     status: Mapped[str] = mapped_column(String(16), default="recommended")
+    investigation_id: Mapped[int | None] = mapped_column(
+        ForeignKey("investigation.id", ondelete="CASCADE")
+    )
+    code: Mapped[str | None] = mapped_column(Text)  # generated test source
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # Sandbox outcome per side: {"base": {...}, "head": {...}, "verdict": "..."}
+    results: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    log: Mapped[str | None] = mapped_column(Text)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+# ── Phase 4: AI investigation ──────────────────────────────────────────────────────────
+
+
+class Investigation(Base):
+    """Agents reading the evidence of one change analysis and writing a grounded report."""
+
+    __tablename__ = "investigation"
+    __table_args__ = (Index("ix_investigation_analysis", "analysis_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("change_analysis.id", ondelete="CASCADE"))
+    repository_id: Mapped[int] = mapped_column(ForeignKey("repository.id", ondelete="CASCADE"))
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|done|failed
+    stage: Mapped[str] = mapped_column(String(32), default="queued")
+    model: Mapped[str] = mapped_column(String(64))
+    error: Mapped[str | None] = mapped_column(Text)
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_read_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cache_write_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    cost_usd: Mapped[float] = mapped_column(Float, default=0.0)
+    budget_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    report: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+
+class InvestigationEvent(Base):
+    """One step of an investigation, streamed to the browser in order."""
+
+    __tablename__ = "investigation_event"
+    __table_args__ = (Index("ix_investigation_event_seq", "investigation_id", "seq"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    investigation_id: Mapped[int] = mapped_column(
+        ForeignKey("investigation.id", ondelete="CASCADE")
+    )
+    seq: Mapped[int] = mapped_column(Integer)
+    # agent_started | progress | tool_call | finding | agent_done | agent_skipped | error | done
+    type: Mapped[str] = mapped_column(String(32))
+    agent: Mapped[str | None] = mapped_column(String(32))
+    data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class InvestigationFinding(Base):
+    """A claim in the final report. Every one cites code that was checked to exist."""
+
+    __tablename__ = "investigation_finding"
+    __table_args__ = (Index("ix_investigation_finding_inv", "investigation_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    investigation_id: Mapped[int] = mapped_column(
+        ForeignKey("investigation.id", ondelete="CASCADE")
+    )
+    path: Mapped[str] = mapped_column(String(2048))
+    line: Mapped[int | None] = mapped_column(Integer)
+    severity: Mapped[str] = mapped_column(String(16))  # high | medium | low
+    title: Mapped[str] = mapped_column(String(512))
+    explanation: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    # A person's judgement of the claim: confirmed | rejected (None = not reviewed).
+    human_verdict: Mapped[str | None] = mapped_column(String(16))
+    verdict_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ArchitectureBrief(Base):
+    """The repository-analysis agent's summary, cached per scanned revision."""
+
+    __tablename__ = "architecture_brief"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision_id: Mapped[int] = mapped_column(
+        ForeignKey("revision.id", ondelete="CASCADE"), unique=True
+    )
+    model: Mapped[str] = mapped_column(String(64))
+    brief: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

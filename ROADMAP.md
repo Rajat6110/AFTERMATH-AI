@@ -381,11 +381,23 @@ LangGraph state machine; every node calls Claude through the **official Anthropi
 - New **Tests** page: all recommendations across analyses, status filters.
 
 ### Exit criteria
-- [ ] 100% of findings in the final report carry evidence that resolves to real code.
-- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans).
-- [ ] Generated tests: ≥ 60% run green on the unchanged base revision (they test real behavior), and at least some catch the seeded regressions in benchmark commits.
-- [ ] Nothing executes without an approval click; sandbox has no network.
-- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked.
+- [x] 100% of findings in the final report carry evidence that resolves to real code. This is enforced in code, not left to the model. Each reference (path, line, side, exact text) is checked against the repository before and after the Review agent, and a finding with no matching reference is removed and listed with the reason. Tests cover it with a scripted agent that invents claims: both invented claims are removed.
+- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans). **Not measured yet.** The measuring tools are built: *Right / Wrong* on every finding, the mistake rate on the Agents page, and `benchmarks/investigation_eval.py`. No session so far had a Claude API key.
+- [ ] Generated tests: ≥ 60% run green on the unchanged base revision, and some catch the seeded regressions. **Not measured with Claude yet.** The sandbox runs every test before and after the change and reports which ones catch it. A test written by the scripted agent ran in Docker, passed on the base and failed after the change.
+- [x] Nothing executes without an approval click; the sandbox has no network.
+  - The runner refuses any test that is not approved, even when called directly; there is a test for this.
+  - A probe test inside the sandbox confirms no network, a read-only workspace and a non-root user.
+- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked. **Cost is tracked:** per request, per agent and per investigation, against a token budget. **Time is not measured with Claude yet.**
+
+**Status: built; measurements with Claude pending.** Choices made while building:
+- **No LangGraph.** The pipeline is a fixed sequence with early exits. A plain Python sequence plus a written-out tool loop (for per-call events and the budget) needed no framework.
+- **Messages API with structured outputs and strict tools.** The final answer comes through `output_config.format`, because forced `tool_choice` is not available on Claude Opus 5.5.
+- **Refusal fallbacks are on.** `fallbacks: "default"` retries a classifier decline on a recommended model.
+- **AI findings have their own table** (`investigation_finding`) instead of sharing `impact_finding`.
+
+Not built yet; moved to later phases:
+- Re-running a test with edits from the UI. A test can be read, approved, re-run or rejected.
+- Running generated tests from inside `docker compose`; the worker must run where it can start containers.
 
 ---
 

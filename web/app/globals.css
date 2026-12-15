@@ -72,3 +72,30 @@ body {
     animation: none;
   }
 }
+
+/* Printing an investigation report (Export → PDF): a light page, no app chrome. */
+@media print {
+  :root {
+    --color-bg: #ffffff;
+    --color-panel: #ffffff;
+    --color-panel-2: #f4f6f8;
+    --color-line: #d8dee4;
+    --color-line-strong: #c2cbd4;
+    --color-ink: #111820;
+    --color-muted: #3d4a57;
+    --color-faint: #66727f;
+    --color-accent: #0f766e;
+    --color-seed: #b91c1c;
+    --color-blast: #c2410c;
+    --color-warn: #a16207;
+    --color-ok: #15803d;
+    --color-info: #4338ca;
+  }
+  .app-chrome {
+    display: none !important;
+  }
+  main {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+}

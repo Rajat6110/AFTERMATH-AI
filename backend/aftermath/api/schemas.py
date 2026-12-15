@@ -206,3 +206,79 @@ class AnalysisDetail(AnalysisBrief):
 
 
 RepoOut.model_rebuild()
+
+
+# ── Phase 4: investigations ─────────────────────────────────────────────────────────────
+
+
+class GeneratedTestOut(ORM):
+    __test__ = False
+    id: int
+    analysis_id: int
+    investigation_id: int | None
+    test_path: str
+    kind: str
+    rationale: str
+    status: str
+    code: str | None
+    evidence: list[dict[str, Any]]
+    results: dict[str, Any]
+    log: str | None
+    approved_at: datetime | None
+    started_at: datetime | None
+    finished_at: datetime | None
+    repository_name: str | None = None
+    analysis_title: str | None = None
+
+
+class InvestigationFindingOut(ORM):
+    id: int
+    path: str
+    line: int | None
+    severity: str
+    title: str
+    explanation: str
+    evidence: list[dict[str, Any]]
+    human_verdict: str | None
+
+
+class InvestigationBrief(ORM):
+    id: int
+    analysis_id: int
+    repository_id: int
+    status: str
+    stage: str
+    model: str
+    error: str | None
+    input_tokens: int
+    output_tokens: int
+    cache_read_tokens: int
+    cache_write_tokens: int
+    cost_usd: float
+    budget_tokens: int
+    created_at: datetime
+    completed_at: datetime | None
+    duration_ms: int | None
+    headline: str | None = None
+    findings_count: int = 0
+    repository_name: str | None = None
+    analysis_title: str | None = None
+
+
+class InvestigationDetail(InvestigationBrief):
+    report: dict[str, Any]
+    analysis: AnalysisBrief | None = None
+    findings: list[InvestigationFindingOut] = []
+    tests: list[GeneratedTestOut] = []
+
+
+class InvestigationEventOut(ORM):
+    seq: int
+    type: str
+    agent: str | None
+    data: dict[str, Any]
+    created_at: datetime
+
+
+class VerdictIn(BaseModel):
+    verdict: Literal["confirmed", "rejected"] | None

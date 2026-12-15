@@ -22,6 +22,11 @@ services:
       AFTERMATH_REDIS_URL: redis://redis:6379/0
       AFTERMATH_JOB_BACKEND: arq
       AFTERMATH_GITHUB_TOKEN: ${AFTERMATH_GITHUB_TOKEN:-}
+      # AI investigation (Phase 4) needs a Claude API key; everything else works without one.
+      AFTERMATH_ANTHROPIC_API_KEY: ${AFTERMATH_ANTHROPIC_API_KEY:-}
+      # Running generated tests needs a worker that can start Docker containers. Inside this
+      # stack it cannot, so the sandbox is off; run the worker on the host to enable it.
+      AFTERMATH_SANDBOX: ${AFTERMATH_SANDBOX:-disabled}
     volumes: [repos:/data]
     ports: ["${API_PORT:-8000}:8000"]
     depends_on:

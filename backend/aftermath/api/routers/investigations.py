@@ -1,0 +1,551 @@
+"""AI investigations (Phase 4): start one, follow it live, review findings, approve tests."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from collections import defaultdict
+from datetime import UTC, datetime
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import PlainTextResponse, StreamingResponse
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from aftermath.agents.prompts import DESCRIPTIONS, SPECS
+from aftermath.agents.view import ChangeView, ViewError
+from aftermath.api.deps import ACTOR
+from aftermath.api.schemas import (
+    AnalysisBrief,
+    GeneratedTestOut,
+    InvestigationBrief,
+    InvestigationDetail,
+    InvestigationEventOut,
+    InvestigationFindingOut,
+    VerdictIn,
+)
+from aftermath.config import get_settings
+from aftermath.db import audit
+from aftermath.db.models import (
+    ChangeAnalysis,
+    Investigation,
+    InvestigationEvent,
+    InvestigationFinding,
+    Repository,
+    Revision,
+    TestRecommendation,
+)
+from aftermath.db.session import get_db, session_scope
+from aftermath.ingest.scanner import repo_path
+from aftermath.jobs.queue import enqueue_investigation, enqueue_test_run
+from aftermath.sandbox.runner import docker_available
+
+router = APIRouter(tags=["investigations"])
+
+ACTIVE = ("queued", "running")
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def ai_configured() -> bool:
+    s = get_settings()
+    return bool(s.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY"))
+
+
+def _names(db: Session, analysis_ids: set[int]) -> dict[int, tuple[str | None, str | None]]:
+    if not analysis_ids:
+        return {}
+    rows = db.execute(
+        select(ChangeAnalysis.id, ChangeAnalysis.title, Repository.owner, Repository.name)
+        .join(Repository, Repository.id == ChangeAnalysis.repository_id)
+        .where(ChangeAnalysis.id.in_(analysis_ids))
+    ).all()
+    return {i: (title, f"{owner}/{name}") for i, title, owner, name in rows}
+
+
+def _brief(inv: Investigation, names: dict, counts: dict[int, int]) -> InvestigationBrief:
+    out = InvestigationBrief.model_validate(inv)
+    out.headline = (inv.report or {}).get("headline")
+    out.findings_count = counts.get(inv.id, 0)
+    out.analysis_title, out.repository_name = names.get(inv.analysis_id, (None, None))
+    return out
+
+
+def _counts(db: Session, ids: list[int]) -> dict[int, int]:
+    if not ids:
+        return {}
+    return dict(
+        db.execute(
+            select(InvestigationFinding.investigation_id, func.count())
+            .where(InvestigationFinding.investigation_id.in_(ids))
+            .group_by(InvestigationFinding.investigation_id)
+        ).all()
+    )
+
+
+def _get(db: Session, inv_id: int) -> Investigation:
+    inv = db.get(Investigation, inv_id)
+    if inv is None:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+    return inv
+
+
+def _test_out(t: TestRecommendation, names: dict) -> GeneratedTestOut:
+    out = GeneratedTestOut.model_validate(t)
+    out.analysis_title, out.repository_name = names.get(t.analysis_id, (None, None))
+    return out
+
+
+# ── status ──────────────────────────────────────────────────────────────────────────────────
+
+
+@router.get("/api/ai/status")
+def ai_status() -> dict[str, Any]:
+    s = get_settings()
+    return {
+        "configured": ai_configured(),
+        "model": s.ai_model,
+        "budget_tokens": s.investigation_token_budget,
+        "sandbox": {"mode": s.sandbox, "available": s.sandbox == "docker" and docker_available()},
+    }
+
+
+# ── investigations ──────────────────────────────────────────────────────────────────────────
+
+
+@router.post(
+    "/api/analyses/{analysis_id}/investigations",
+    response_model=InvestigationBrief,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+def create_investigation(analysis_id: int, db: Session = Depends(get_db)) -> InvestigationBrief:
+    a = db.get(ChangeAnalysis, analysis_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    if a.status != "done":
+        raise HTTPException(status_code=409, detail="The change analysis has not finished yet")
+    if not ai_configured():
+        raise HTTPException(
+            status_code=503,
+            detail="AI investigation needs an Anthropic API key: set AFTERMATH_ANTHROPIC_API_KEY "
+            "on the API and the worker.",
+        )
+    running = db.scalar(
+        select(Investigation.id).where(
+            Investigation.analysis_id == a.id, Investigation.status.in_(ACTIVE)
+        )
+    )
+    if running:
+        raise HTTPException(status_code=409, detail=f"Investigation {running} is already running")
+    inv = Investigation(
+        analysis_id=a.id,
+        repository_id=a.repository_id,
+        model=get_settings().ai_model,
+        budget_tokens=get_settings().investigation_token_budget,
+    )
+    db.add(inv)
+    db.flush()
+    audit.record(
+        db, "investigation.requested", None, actor=ACTOR, investigation_id=inv.id, analysis_id=a.id
+    )
+    db.commit()
+    enqueue_investigation(inv.id)
+    return _brief(inv, _names(db, {a.id}), {})
+
+
+@router.get("/api/investigations", response_model=list[InvestigationBrief])
+def list_investigations(
+    analysis_id: int | None = None,
+    repo: int | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+) -> list[InvestigationBrief]:
+    q = select(Investigation).order_by(Investigation.created_at.desc(), Investigation.id.desc())
+    if analysis_id is not None:
+        q = q.where(Investigation.analysis_id == analysis_id)
+    if repo is not None:
+        q = q.where(Investigation.repository_id == repo)
+    items = db.scalars(q.limit(limit)).all()
+    names = _names(db, {i.analysis_id for i in items})
+    counts = _counts(db, [i.id for i in items])
+    return [_brief(i, names, counts) for i in items]
+
+
+@router.get("/api/investigations/{inv_id}", response_model=InvestigationDetail)
+def get_investigation(inv_id: int, db: Session = Depends(get_db)) -> InvestigationDetail:
+    inv = _get(db, inv_id)
+    names = _names(db, {inv.analysis_id})
+    findings = db.scalars(
+        select(InvestigationFinding)
+        .where(InvestigationFinding.investigation_id == inv.id)
+        .order_by(InvestigationFinding.id)
+    ).all()
+    tests = db.scalars(
+        select(TestRecommendation)
+        .where(TestRecommendation.investigation_id == inv.id)
+        .order_by(TestRecommendation.rank)
+    ).all()
+    base = _brief(inv, names, {inv.id: len(findings)})
+    a = db.get(ChangeAnalysis, inv.analysis_id)
+    analysis = AnalysisBrief.model_validate(a) if a else None
+    if analysis:
+        analysis.repository_name = names.get(inv.analysis_id, (None, None))[1]
+    return InvestigationDetail(
+        **base.model_dump(),
+        report=inv.report or {},
+        analysis=analysis,
+        findings=[InvestigationFindingOut.model_validate(f) for f in findings],
+        tests=[_test_out(t, names) for t in tests],
+    )
+
+
+@router.delete("/api/investigations/{inv_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_investigation(inv_id: int, db: Session = Depends(get_db)) -> None:
+    inv = _get(db, inv_id)
+    if inv.status in ACTIVE:
+        raise HTTPException(status_code=409, detail="The investigation is still running")
+    running = db.scalar(
+        select(TestRecommendation.id).where(
+            TestRecommendation.investigation_id == inv.id,
+            TestRecommendation.status.in_(("approved", "running")),
+        )
+    )
+    if running:
+        raise HTTPException(status_code=409, detail="One of its tests is running")
+    db.delete(inv)
+    audit.record(db, "investigation.deleted", None, actor=ACTOR, investigation_id=inv_id)
+    db.commit()
+
+
+def _events_after(inv_id: int, after: int) -> tuple[list[dict[str, Any]], str | None]:
+    with session_scope() as s:
+        inv = s.get(Investigation, inv_id)
+        if inv is None:
+            return [], None
+        rows = s.scalars(
+            select(InvestigationEvent)
+            .where(InvestigationEvent.investigation_id == inv_id, InvestigationEvent.seq > after)
+            .order_by(InvestigationEvent.seq)
+            .limit(500)
+        ).all()
+        return [
+            InvestigationEventOut.model_validate(r).model_dump(mode="json") for r in rows
+        ], inv.status
+
+
+@router.get("/api/investigations/{inv_id}/events", response_model=list[InvestigationEventOut])
+def list_events(inv_id: int, after: int = 0, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    _get(db, inv_id)
+    return _events_after(inv_id, after)[0]
+
+
+@router.get("/api/investigations/{inv_id}/stream")
+async def stream_events(inv_id: int, request: Request, after: int = 0) -> StreamingResponse:
+    """Server-Sent Events: each investigation event as it is written, then ``end``."""
+    _, st = await asyncio.to_thread(_events_after, inv_id, 10**9)
+    if st is None:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+
+    async def stream():
+        last, idle = after, 0.0
+        while True:
+            if await request.is_disconnected():
+                return
+            events, st = await asyncio.to_thread(_events_after, inv_id, last)
+            for e in events:
+                last = e["seq"]
+                yield f"id: {e['seq']}\nevent: step\ndata: {json.dumps(e)}\n\n"
+            if st is None or (st not in ACTIVE and not events):
+                yield f"event: end\ndata: {json.dumps({'status': st})}\n\n"
+                return
+            if events:
+                idle = 0.0
+            else:
+                idle += 0.5
+                if idle >= 15:
+                    idle = 0.0
+                    yield ": keep-alive\n\n"
+            await asyncio.sleep(0.5)
+
+    headers = {"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    return StreamingResponse(stream(), media_type="text/event-stream", headers=headers)
+
+
+@router.get("/api/investigations/{inv_id}/export")
+def export_investigation(
+    inv_id: int, format: str = Query("md", pattern="^(md|json)$"), db: Session = Depends(get_db)
+):
+    detail = get_investigation(inv_id, db)
+    stem = f"aftermath-investigation-{inv_id}"
+    if format == "json":
+        body = json.dumps(detail.model_dump(mode="json"), indent=2)
+        return PlainTextResponse(
+            body,
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="{stem}.json"'},
+        )
+    return PlainTextResponse(
+        to_markdown(detail),
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{stem}.md"'},
+    )
+
+
+def to_markdown(d: InvestigationDetail) -> str:
+    r = d.report or {}
+    a = d.analysis
+    lines = [f"# Investigation {d.id}: {d.analysis_title or 'change'}", ""]
+    if a:
+        lines += [
+            f"- Repository: {d.repository_name}",
+            f"- Change: {a.kind} {a.base_ref or a.base_sha or ''}"
+            f" → {a.head_ref or a.head_sha or ''}",
+            f"- Rules-engine risk: {a.risk_level} ({a.risk_score}/100)",
+        ]
+    lines += [
+        f"- Model: {d.model} · "
+        f"{d.input_tokens + d.cache_read_tokens + d.cache_write_tokens:,} input"
+        f" and {d.output_tokens:,} output tokens · about ${d.cost_usd:.2f}",
+        "",
+    ]
+    if r.get("headline"):
+        lines += [f"**{r['headline']}**", ""]
+    if r.get("summary_points"):
+        lines += ["## What we found", ""] + [f"- {p}" for p in r["summary_points"]] + [""]
+    if d.findings:
+        lines += ["## Findings", ""]
+        for f in d.findings:
+            where = f"{f.path}:{f.line}" if f.line else f.path
+            lines += [
+                f"### {f.severity.upper()} · {f.title}",
+                "",
+                f"`{where}`",
+                "",
+                f.explanation,
+                "",
+            ]
+            for e in f.evidence:
+                lines.append(f"- `{e['path']}:{e['line']}` ({e['side']}): `{e['quote']}`")
+            lines.append("")
+    if d.tests:
+        lines += ["## Generated tests", ""]
+        for t in d.tests:
+            verdict = (t.results or {}).get("verdict_text") or f"status: {t.status}"
+            lines += [
+                f"### `{t.test_path}`",
+                "",
+                t.rationale,
+                "",
+                f"_{verdict}_",
+                "",
+                "```python",
+                t.code or "",
+                "```",
+                "",
+            ]
+    if r.get("open_questions"):
+        lines += ["## Open questions", ""] + [f"- {q}" for q in r["open_questions"]] + [""]
+    ev = r.get("evidence") or {}
+    rejected = r.get("rejected_claims") or []
+    lines += [
+        "## Evidence",
+        "",
+        f"Every finding above cites code that Aftermath checked. {len(rejected)} claim(s) were "
+        f"removed because their evidence did not match the code. References checked: "
+        f"{ev.get('verified', 0)} verified of {ev.get('refs', 0)} cited.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+@router.post(
+    "/api/investigation-findings/{finding_id}/verdict", response_model=InvestigationFindingOut
+)
+def set_verdict(finding_id: int, body: VerdictIn, db: Session = Depends(get_db)):
+    f = db.get(InvestigationFinding, finding_id)
+    if f is None:
+        raise HTTPException(status_code=404, detail="Finding not found")
+    f.human_verdict = body.verdict
+    f.verdict_at = _now() if body.verdict else None
+    audit.record(
+        db,
+        "investigation.finding.verdict",
+        f.path,
+        actor=ACTOR,
+        finding_id=f.id,
+        verdict=body.verdict,
+    )
+    db.commit()
+    return InvestigationFindingOut.model_validate(f)
+
+
+@router.get("/api/analyses/{analysis_id}/source")
+def side_source(
+    analysis_id: int,
+    path: str,
+    side: str = Query("head", pattern="^(base|head)$"),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """A file as it is before (base) or after (head) a change, for evidence links."""
+    a = db.get(ChangeAnalysis, analysis_id)
+    if a is None:
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    rev = db.get(Revision, a.revision_id) if a.revision_id else None
+    base = a.base_sha or (rev.commit_sha if rev else None)
+    if not base:
+        raise HTTPException(status_code=409, detail="The analysis has no base revision")
+    view = ChangeView(repo_path(get_settings(), a.repository_id), base, a.head_sha, a.diff_text)
+    try:
+        text = view.read(path, side)
+    except ViewError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    if text is None:
+        raise HTTPException(status_code=404, detail=f"{path} does not exist on the {side} side")
+    return {"path": path, "side": side, "content": text[:400_000], "truncated": len(text) > 400_000}
+
+
+# ── generated tests ─────────────────────────────────────────────────────────────────────────
+
+
+@router.get("/api/tests", response_model=list[GeneratedTestOut])
+def list_tests(
+    status_: str | None = Query(None, alias="status"),
+    repo: int | None = None,
+    limit: int = Query(200, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> list[GeneratedTestOut]:
+    q = (
+        select(TestRecommendation)
+        .where(TestRecommendation.kind == "generated")
+        .order_by(TestRecommendation.id.desc())
+    )
+    if status_:
+        q = q.where(TestRecommendation.status == status_)
+    if repo is not None:
+        q = q.join(ChangeAnalysis, ChangeAnalysis.id == TestRecommendation.analysis_id).where(
+            ChangeAnalysis.repository_id == repo
+        )
+    items = db.scalars(q.limit(limit)).all()
+    names = _names(db, {t.analysis_id for t in items})
+    return [_test_out(t, names) for t in items]
+
+
+def _generated(db: Session, test_id: int) -> TestRecommendation:
+    t = db.get(TestRecommendation, test_id)
+    if t is None or t.kind != "generated":
+        raise HTTPException(status_code=404, detail="Generated test not found")
+    return t
+
+
+@router.get("/api/tests/{test_id}", response_model=GeneratedTestOut)
+def get_test(test_id: int, db: Session = Depends(get_db)) -> GeneratedTestOut:
+    t = _generated(db, test_id)
+    return _test_out(t, _names(db, {t.analysis_id}))
+
+
+@router.post("/api/tests/{test_id}/approve", response_model=GeneratedTestOut)
+def approve_test(test_id: int, db: Session = Depends(get_db)) -> GeneratedTestOut:
+    """A person approves running this test once. Each run needs its own approval."""
+    t = _generated(db, test_id)
+    if t.status in ("approved", "running"):
+        raise HTTPException(status_code=409, detail="This test is already queued or running")
+    t.status, t.approved_at = "approved", _now()
+    audit.record(db, "test.approved", t.test_path, actor=ACTOR, test_id=t.id)
+    db.commit()
+    enqueue_test_run(t.id)
+    return _test_out(t, _names(db, {t.analysis_id}))
+
+
+@router.post("/api/tests/{test_id}/reject", response_model=GeneratedTestOut)
+def reject_test(test_id: int, db: Session = Depends(get_db)) -> GeneratedTestOut:
+    t = _generated(db, test_id)
+    if t.status in ("approved", "running"):
+        raise HTTPException(status_code=409, detail="This test is already queued or running")
+    t.status = "rejected"
+    audit.record(db, "test.rejected", t.test_path, actor=ACTOR, test_id=t.id)
+    db.commit()
+    return _test_out(t, _names(db, {t.analysis_id}))
+
+
+# ── agents ──────────────────────────────────────────────────────────────────────────────────
+
+
+@router.get("/api/agents")
+def agents(db: Session = Depends(get_db)) -> dict[str, Any]:
+    s = get_settings()
+    stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    recent = db.scalars(
+        select(Investigation)
+        .where(Investigation.status == "done")
+        .order_by(Investigation.id.desc())
+        .limit(200)
+    ).all()
+    for inv in recent:
+        for name, a in ((inv.report or {}).get("agents") or {}).items():
+            st = stats[name]
+            if a.get("status") == "done":
+                st["runs"] += 1
+                st["duration_ms"] += a.get("duration_ms", 0)
+                st["tool_calls"] += a.get("tool_calls", 0)
+                st["input_tokens"] += a.get("input_tokens", 0)
+                st["output_tokens"] += a.get("output_tokens", 0)
+                st["cost_usd"] += a.get("cost_usd", 0)
+            elif a.get("status") in ("skipped", "cached"):
+                st["skipped"] += 1
+            elif a.get("status") == "failed":
+                st["failed"] += 1
+    verdicts = dict(
+        db.execute(
+            select(InvestigationFinding.human_verdict, func.count())
+            .where(InvestigationFinding.human_verdict.is_not(None))
+            .group_by(InvestigationFinding.human_verdict)
+        ).all()
+    )
+    reviewed = sum(verdicts.values())
+    totals = db.execute(
+        select(
+            func.count(),
+            func.coalesce(func.sum(Investigation.cost_usd), 0.0),
+            func.avg(Investigation.duration_ms),
+        ).where(Investigation.status == "done")
+    ).one()
+    out = []
+    for spec in SPECS:
+        st = stats.get(spec.name, {})
+        runs = int(st.get("runs", 0))
+        out.append(
+            {
+                "name": spec.name,
+                "description": DESCRIPTIONS[spec.name],
+                "effort": spec.effort,
+                "tools": spec.tools,
+                "runs": runs,
+                "skipped": int(st.get("skipped", 0)),
+                "failed": int(st.get("failed", 0)),
+                "avg_duration_ms": int(st["duration_ms"] / runs) if runs else None,
+                "avg_tool_calls": round(st["tool_calls"] / runs, 1) if runs else None,
+                "avg_cost_usd": round(st["cost_usd"] / runs, 4) if runs else None,
+                "tokens": int(st.get("input_tokens", 0) + st.get("output_tokens", 0)),
+            }
+        )
+    return {
+        "model": s.ai_model,
+        "configured": ai_configured(),
+        "budget_tokens": s.investigation_token_budget,
+        "agents": out,
+        "investigations": {
+            "done": totals[0],
+            "cost_usd": round(float(totals[1]), 4),
+            "avg_duration_ms": int(totals[2]) if totals[2] else None,
+        },
+        "human_review": {
+            "reviewed": reviewed,
+            "confirmed": verdicts.get("confirmed", 0),
+            "rejected": verdicts.get("rejected", 0),
+            "rejected_rate": round(verdicts.get("rejected", 0) / reviewed, 3) if reviewed else None,
+        },
+    }
