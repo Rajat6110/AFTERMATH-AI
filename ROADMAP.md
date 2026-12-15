@@ -383,14 +383,14 @@ LangGraph state machine; every node calls Claude through the **official Anthropi
 
 ### Exit criteria
 - [x] 100% of findings in the final report carry evidence that resolves to real code. This is enforced in code, not left to the model. Each reference (path, line, side, exact text) is checked against the repository before and after the Review agent, and a finding with no matching reference is removed and listed with the reason. Tests cover it with a scripted agent that invents claims: both invented claims are removed.
-- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans). **Not measured yet.** The measuring tools are built: *Right / Wrong* on every finding, the mistake rate on the Agents page, and `benchmarks/investigation_eval.py`. No session so far had a Claude API key.
-- [ ] Generated tests: ≥ 60% run green on the unchanged base revision, and some catch the seeded regressions. **Not measured with Claude yet.** The sandbox runs every test before and after the change and reports which ones catch it. A test written by the scripted agent ran in Docker, passed on the base and failed after the change.
+- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans). **Partly measured.** Two real investigations (OpenRouter, `nvidia/nemotron-3-ultra-550b-a55b:free`, `python_shop` scenarios 1 and 2) produced 9 findings. All 39 cited references matched the code, no claim had to be removed, and no finding fell outside the labelled affected files. No person has reviewed them yet, so the human rejection rate is still open. A third scenario hit the provider's free daily limit.
+- [ ] Generated tests: ≥ 60% run green on the unchanged base revision, and some catch the seeded regressions. **Missed on the first measurement.** The same two investigations wrote 4 tests, all run in the Docker sandbox: 1 broken (fails on both sides), 1 passes only after the change, and 2 pass on both sides. Both of those passed vacuously, asserting a `TypeError` raised on both sides. That is 2 of 4 green on the base (50%), and none catches the change. The test-writing prompt now requires tests written against the base and forbids asserting exceptions the base doesn't raise. The fix is not re-measured yet.
 - [x] Nothing executes without an approval click; the sandbox has no network.
   - The runner refuses any test that is not approved, even when called directly; there is a test for this.
   - A probe test inside the sandbox confirms no network, a read-only workspace and a non-root user.
-- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked. **Cost is tracked:** per request, per agent and per investigation, against a token budget. **Time is not measured with Claude yet.**
+- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked. **Cost is tracked:** per request, per agent and per investigation, against a token budget. **Time missed on a free model:** 207 s and 230 s, mostly queueing on the free tier. A paid model has not been timed.
 
-**Status: built; measurements with a real model pending.** Added after Phase 4: the agents work with eleven providers, not only Claude. Anthropic goes through its SDK. OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral, Fireworks, Ollama and any OpenAI-compatible endpoint go through one adapter. The provider and model are chosen per investigation, and grounding is identical for all of them.
+**Status: built; first real-model measurements in.** Grounding holds (39 of 39 references verified). Investigation time and generated-test quality missed their targets on a free model; both are re-measured from `/metrics` and `benchmarks/investigation_eval.py`. Added after Phase 4: the agents work with eleven providers, not only Claude. Anthropic goes through its SDK. OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral, Fireworks, Ollama and any OpenAI-compatible endpoint go through one adapter. The provider and model are chosen per investigation, and grounding is identical for all of them.
 
 Choices made while building:
 - **No LangGraph.** The pipeline is a fixed sequence with early exits. A plain Python sequence plus a written-out tool loop (for per-call events and the budget) needed no framework.
@@ -454,7 +454,16 @@ Not built yet; moved to later phases:
 - [x] No GitHub write happens without the configured approval (tested).
 - [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified end to end against the fake GitHub API only. A real GitHub App and a public URL for the webhook are needed to verify it live.
 
-Not started yet: auth and teams, the deployment setup, OpenTelemetry, the `/metrics` page, Cycles and Matrix views, CODEOWNERS, hotspot trends, and the security pass.
+**Progress: production readiness done.**
+- **Sign-in:** a shared password or GitHub OAuth with an allowlist; signed `HttpOnly` session cookies (`Secure` over https); every route but health, sign-in and the webhook needs a session. The audit log records the signed-in user. Teams and workspaces are not built: one installation is one team.
+- **Rate limits:** writes per user per minute, sign-in attempts per address, investigations per day. `X-Forwarded-For` is ignored unless the number of trusted proxies is configured, so a forged header cannot reset the sign-in limit.
+- **Observability:** JSON logs with request IDs; OpenTelemetry spans for scans, analyses, investigations, model requests, tool calls and sandbox runs.
+- **`/metrics` page:** live timings, failure rates, cost, sandbox verdicts and the human mistake rate, plus benchmark scores recorded by the test suite and the hand-recorded measurements.
+- **Security pass:** `pip-audit` and `npm audit` found no known vulnerabilities; a scan of the full git history found no secrets (one stub key in a test fixture). Fixed during the pass: the forged-`X-Forwarded-For` bypass above. Added: security headers on the web app (frame denial, `nosniff`, referrer policy, permissions policy).
+- **Deployment:** `render.yaml` deploys the API, web app and Postgres on Render's free tier. Live at https://aftermath-web-wu84.onrender.com, with sign-in on. Verified there: sign-in, scanning zustand (52 files, about 3 s), the explorer, a commit analysis (high risk, 9 affected files, 2.2 s) and the metrics page. An AI investigation reached the provider and stopped cleanly at its free daily limit. Clones lost when a free instance restarts are cloned again on first use.
+- **Docs:** `docs/deploy.md` (Render, Docker Compose, Vercel for the web app), `docs/api.md` (generated from the OpenAPI schema) and six ADRs in `docs/adr/`.
+
+Not built yet: Cycles and Matrix views, CODEOWNERS ownership, hotspot trends, teams.
 
 ### Production readiness
 - Auth (GitHub OAuth sign-in), teams/workspaces, rate limits.
@@ -465,10 +474,10 @@ Not started yet: auth and teams, the deployment setup, OpenTelemetry, the `/metr
 - Docs: README, self-host guide, API reference, ADRs.
 
 ### Exit criteria
-- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min.
-- [ ] No GitHub write happens without the configured approval.
-- [ ] A TypeScript repo produces a usable dependency graph and impact analysis.
-- [ ] Deployed environment with traces, audit log and benchmark numbers visible.
+- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified against a fake GitHub API only; needs a real GitHub App pointed at the deployment.
+- [x] No GitHub write happens without the configured approval.
+- [x] A TypeScript repo produces a usable dependency graph and impact analysis.
+- [x] Deployed environment with traces, audit log and benchmark numbers visible. Audit log and benchmark numbers are visible on the live site. Traces are emitted when an OTLP endpoint is configured; the free deployment has none.
 
 ---
 

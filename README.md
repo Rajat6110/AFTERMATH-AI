@@ -6,13 +6,17 @@ Aftermath connects to a GitHub repository, builds a map of how its files and fun
 on each other, and shows which parts of the codebase a change could affect. See
 [ROADMAP.md](ROADMAP.md) for the full plan.
 
+**Live:** https://aftermath-web-wu84.onrender.com (sign-in required; free tier, so the first
+visit after a quiet spell takes about a minute). Docs: [deployment](docs/deploy.md),
+[API reference](docs/api.md), [design decisions](docs/adr/).
+
 | Phase | Status |
 |---|---|
 | 1 · Foundation & repository ingestion | ✅ done |
 | 2 · Code intelligence & dependency explorer | ✅ done |
 | 3 · Change impact engine | ✅ done |
-| 4 · AI investigation & test assistance | ✅ built; measurements with a real model pending an API key |
-| 5 · GitHub integration, more languages, production | in progress: JavaScript / TypeScript and GitHub App done; production pending |
+| 4 · AI investigation & test assistance | ✅ built; first real-model measurements in (2 of 4 targets met) |
+| 5 · GitHub integration, more languages, production | ✅ JavaScript / TypeScript, GitHub App, sign-in, metrics, deployment; live GitHub App check pending |
 
 ## What works today
 
@@ -121,8 +125,19 @@ on each other, and shows which parts of the codebase a change could affect. See
     `AFTERMATH_GITHUB_TOKEN` is used.
 - **Agents** (`/agents`): what each agent does, its tools and effort, average time and cost, and the
   human-review mistake rate.
+- **Metrics** (`/metrics`): scan, analysis and investigation timings (median and 90th
+  percentile), failure rates, AI cost, sandbox verdicts, the human mistake rate, and benchmark
+  scores. The benchmark tests record their own numbers; `benchmarks/collect.py` refreshes them.
+- **Sign-in**: a shared password or GitHub OAuth with an allowlist. Sessions are signed,
+  `HttpOnly` cookies. Writes, sign-in attempts and daily investigations are rate limited.
+- **Observability**: JSON logs with a request ID per request (`AFTERMATH_LOG_FORMAT=json`), and
+  OpenTelemetry traces around scans, analyses, agents, model calls, tool calls and sandbox runs
+  (`AFTERMATH_OTEL_ENDPOINT`, extra `[otel]`).
 
 ## Run it
+
+To host it for free, see [docs/deploy.md](docs/deploy.md) (Render blueprint, or Vercel for the
+web app).
 
 ### With Docker (everything)
 
@@ -189,6 +204,14 @@ All backend settings are environment variables prefixed `AFTERMATH_`:
 | `SANDBOX_IMAGE` | `python:3.13-slim` | base image for test runs |
 | `SANDBOX_TIMEOUT_SECONDS` / `SANDBOX_MEMORY` / `SANDBOX_CPUS` | `300` / `1g` / `1` | limits per run |
 | `SANDBOX_PIP_CERT` | — | CA bundle to trust while installing dependencies, behind a TLS-inspecting proxy |
+| `AUTH_PASSWORD` | — | turns sign-in on with a shared password (user `admin`) |
+| `SECRET_KEY` | derived from the sign-in secrets | signs session cookies; set a long random value in production |
+| `GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`, `ALLOWED_GITHUB_USERS` | — | sign-in with GitHub, limited to the listed logins |
+| `SESSION_DAYS` | `7` | how long a session lasts |
+| `RATE_LIMIT_PER_MINUTE` / `LOGIN_RATE_LIMIT` / `MAX_INVESTIGATIONS_PER_DAY` | `60` / `10` / `25` | writes per user, sign-in attempts per address, investigations per day (0 turns a limit off) |
+| `TRUSTED_PROXY_HOPS` | `0` | proxies that append to `X-Forwarded-For`; 0 ignores the header |
+| `LOG_FORMAT` | `text` | `json` for one JSON object per line |
+| `OTEL_ENDPOINT` | — | OTLP/HTTP endpoint for traces |
 
 Running a generated test first builds an image with the project's dependencies; that `pip install`
 is the only step with network access. Test runs themselves have none. The worker needs access to a
@@ -244,6 +267,7 @@ backend/     FastAPI API, scan worker, analyzers (Python package `aftermath`)
   alembic/             database migrations
   tests/
 web/         Next.js dashboard, dependency explorer (Sigma.js) and change analysis
-benchmarks/  hand-labelled repositories and change scenarios, plus the mutation recall script
-docker-compose.yml
+benchmarks/  hand-labelled repositories and change scenarios, mutation recall, AI eval, collect.py
+docs/        deployment guide, API reference, architecture decision records
+docker-compose.yml, render.yaml
 ```
