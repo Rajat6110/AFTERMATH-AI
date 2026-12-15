@@ -228,7 +228,7 @@ function Explorer() {
         section="Cartography"
         title="Dependency explorer"
         icon={<Waypoints size={26} />}
-        description="Every Python file and the imports, calls and subclasses between them. Each edge links to the line that created it."
+        description="Every Python, JavaScript and TypeScript file and the imports, calls and subclasses between them. Each edge links to the line that created it."
         actions={
           <select
             value={repoId}
@@ -350,12 +350,15 @@ function Explorer() {
         {/* Left: stats, health and hot files */}
         <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
           <Card title="Stats" bodyClassName="pt-1">
-            <StatRow label="Python files" value={(h?.summary.files ?? 0).toLocaleString()} />
+            <StatRow label="Source files" value={(h?.summary.files ?? 0).toLocaleString()} />
             <StatRow label="Dependencies" value={(h?.summary.edges ?? 0).toLocaleString()} />
             <StatRow label="Symbols" value={(h?.summary.symbols ?? 0).toLocaleString()} />
             <StatRow label="External packages" value={h?.summary.external_packages ?? 0} />
             <StatRow label="Import cycles" value={h?.summary.cycles ?? 0} />
             <StatRow label="Unparseable" value={h?.summary.parse_failed ?? 0} />
+            {(h?.summary.parse_partial ?? 0) > 0 && (
+              <StatRow label="Partly parsed" value={h?.summary.parse_partial ?? 0} hint="small syntax gaps" />
+            )}
           </Card>
           {h && (
             <Card title="Structural health" bodyClassName="pt-2">
@@ -415,9 +418,9 @@ function Explorer() {
             <div className="grid h-full place-items-center text-[13px] text-muted">Loading graph…</div>
           ) : view.nodes.length === 0 ? (
             <div className="grid h-full place-items-center p-8">
-              <EmptyState title={level === "file" ? "No Python files" : "No symbol relationships"} className="max-w-md">
+              <EmptyState title={level === "file" ? "No analysable files" : "No symbol relationships"} className="max-w-md">
                 {level === "file"
-                  ? "Phase 2 maps Python. This repository has no Python files that could be analysed."
+                  ? "Aftermath maps Python, JavaScript and TypeScript. This repository has no files in those languages that could be analysed."
                   : "No calls or subclassing between symbols were resolved in this repository."}
               </EmptyState>
             </div>

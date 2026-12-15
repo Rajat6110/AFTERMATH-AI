@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from aftermath.analyzer.ts_parser import JS_EXTENSIONS
 from aftermath.impact.diff import FileDiff
 from aftermath.impact.outline import Def, Outline, outline
+from aftermath.impact.ts_outline import ts_outline
 
 # A change that alters what code does or how it is called. "cosmetic" (comments, docstrings,
 # formatting) is recorded but never seeds the blast cone.
@@ -43,6 +45,13 @@ class Change:
 class FileChanges:
     changes: list[Change]
     parse_error: str | None = None
+
+
+def outline_for(path: str, source: str) -> Outline:
+    """The outline for the file's language."""
+    if path.endswith(JS_EXTENSIONS):
+        return ts_outline(source, path)
+    return outline(source)
 
 
 def _touched(o: Outline, lines: set[int], source: str) -> tuple[set[str], bool]:
@@ -84,8 +93,8 @@ def _change(
 
 
 def classify_file(fd: FileDiff, old_src: str | None, new_src: str | None) -> FileChanges:
-    old = outline(old_src) if old_src is not None else None
-    new = outline(new_src) if new_src is not None else None
+    old = outline_for(fd.old_path or fd.path, old_src) if old_src is not None else None
+    new = outline_for(fd.path, new_src) if new_src is not None else None
     errors = [f"{side}: {o.error}" for side, o in (("old", old), ("new", new)) if o and not o.ok]
     old = old if old and old.ok else None
     new = new if new and new.ok else None

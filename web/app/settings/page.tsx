@@ -15,6 +15,7 @@ interface SettingsView {
   clone_depth: number;
   max_file_bytes: number;
   max_files: number;
+  languages: { language: string; extensions: string[]; parser: string; features: string[] }[];
   exclusions: { secret_patterns: string[]; vendored_dirs: string[]; generated_patterns: string[] };
 }
 
@@ -72,6 +73,23 @@ export default function SettingsPage() {
           </Card>
           <Card title="Skipped" subtitle="Vendored folders and generated files">
             <Patterns items={[...data.exclusions.vendored_dirs.map((d) => `${d}/`), ...data.exclusions.generated_patterns]} />
+          </Card>
+          <Card title="Language support" subtitle="Files in other languages are listed and browsable, but not analysed" className="lg:col-span-2">
+            <div className="grid gap-4 md:grid-cols-3" data-testid="language-support">
+              {data.languages.map((l) => (
+                <div key={l.language}>
+                  <p className="flex items-baseline justify-between text-[14px] text-ink">
+                    {l.language} <span className="text-[11.5px] text-faint">{l.parser}</span>
+                  </p>
+                  <p className="mt-0.5 font-mono text-[11.5px] text-muted">{l.extensions.join(" ")}</p>
+                  <ul className="mt-2 space-y-0.5 text-[12.5px] text-muted">
+                    {l.features.map((f) => (
+                      <li key={f}>{f}</li>
+                    ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
           </Card>
           <AiProvidersCard />
         </div>

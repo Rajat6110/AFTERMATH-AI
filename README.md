@@ -12,7 +12,7 @@ on each other, and shows which parts of the codebase a change could affect. See
 | 2 · Code intelligence & dependency explorer | ✅ done |
 | 3 · Change impact engine | ✅ done |
 | 4 · AI investigation & test assistance | ✅ built; measurements with a real model pending an API key |
-| 5 · GitHub integration, more languages, production | planned |
+| 5 · GitHub integration, more languages, production | in progress: JavaScript / TypeScript done |
 
 ## What works today
 
@@ -26,6 +26,19 @@ on each other, and shows which parts of the codebase a change could affect. See
   commits on hover.
 - **Repository page**: file tree, file viewer, language breakdown, commits, re-scan, remove.
 - **Audit log** of every repository access and scan; **Settings** page showing the rules in force.
+- **JavaScript and TypeScript** (`.ts .tsx .mts .cts .js .jsx .mjs .cjs`), parsed with
+  tree-sitter.
+  - **Module resolution:** relative imports, `index` files, `.js` specifiers that name `.ts`
+    sources, `tsconfig` / `jsconfig` `paths` and `baseUrl` (nearest config, comments allowed),
+    and workspace packages in monorepos.
+  - **Imports:** ES modules, `require()`, dynamic `import()`, and type-only imports (not counted
+    as load-time dependencies).
+  - **Graph:** barrel files with `export *` and renamed re-exports; calls, `new`, JSX components
+    and `extends` / `implements` edges; Jest/Vitest test files.
+  - **Change impact:** a tree-sitter outline tells cosmetic edits from real ones and detects
+    renames. Files with small syntax gaps (syntax newer than the grammar) are marked *partly
+    parsed* and still analysed.
+  - Settings lists what each language supports.
 - **Code intelligence (Python)**: every Python file is parsed with `ast` into classes, functions and
   methods, plus import, call, inheritance and test edges. Each edge records the line that created
   it and a confidence level (high, medium or low). Function-level and `TYPE_CHECKING` imports are

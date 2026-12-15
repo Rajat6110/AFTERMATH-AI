@@ -1,0 +1,8 @@
+{
+  // Path aliases, as most TypeScript apps use them.
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": { "@/*": ["src/*"] }, /* trailing comma below is valid tsconfig */
+    "jsx": "react-jsx",
+  },
+}

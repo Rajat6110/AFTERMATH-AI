@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from aftermath.analyzer.pipeline import is_test_path
+from aftermath.analyzer.pipeline import ANALYSED_LANGUAGES, is_test_path
 from aftermath.db.models import DependencyEdge, File, Revision, Symbol
 
 WALKED = ("imports", "calls", "inherits")
@@ -26,6 +26,7 @@ class SymbolIndex:
     # target symbol -> [(source symbol, edge id, type, confidence)]
     rev: dict[int, list[tuple[int, int, str, str]]] = field(default_factory=dict)
     sym_file: dict[int, int] = field(default_factory=dict)
+    syms_by_file: dict[int, list[int]] = field(default_factory=dict)
     sym_parent: dict[int, int | None] = field(default_factory=dict)
     sym_kind: dict[int, str] = field(default_factory=dict)
     sym_rel: dict[int, str] = field(default_factory=dict)  # qualname relative to its module
@@ -78,7 +79,9 @@ def get_symbol_index(session: Session, revision_id: int) -> SymbolIndex:
 def build_symbol_index(session: Session, revision_id: int) -> SymbolIndex:
     idx = SymbolIndex()
     files = session.execute(
-        select(File.id, File.path).where(File.revision_id == revision_id, File.language == "Python")
+        select(File.id, File.path).where(
+            File.revision_id == revision_id, File.language.in_(ANALYSED_LANGUAGES)
+        )
     ).all()
     idx.file_path = dict(files)
     rows = session.execute(
@@ -102,6 +105,7 @@ def build_symbol_index(session: Session, revision_id: int) -> SymbolIndex:
         else:
             rel = qn
         idx.sym_file[sid] = fid
+        idx.syms_by_file.setdefault(fid, []).append(sid)
         idx.sym_parent[sid] = parent
         idx.sym_kind[sid] = kind
         idx.sym_rel[sid] = rel
@@ -196,13 +200,22 @@ def blast_cone(
             continue
         for src, eid, typ, conf in idx.rev.get(sym, ()):
             offer(src, cur, eid, typ, conf, cur.inferred or conf == "low")
+        if idx.sym_kind.get(sym) == "module" and not cur.inferred:
+            # Module-level code is affected, so the module can fail or change while it loads:
+            # every file importing anything from it is affected too.
+            for other in idx.syms_by_file.get(idx.sym_file.get(sym), ()):
+                if other != sym:
+                    for src, eid, typ, conf in idx.rev.get(other, ()):
+                        if typ == "imports":
+                            offer(src, cur, eid, typ, conf, cur.inferred or conf == "low")
         if idx.sym_kind.get(sym) == "method":
             cls = idx.sym_parent.get(sym)
             name = idx.sym_rel.get(sym, "").rsplit(".", 1)[-1]
             # Calls through an instance (and dynamic dispatch such as ast.NodeVisitor's) are
-            # rarely resolved, so a method in the changed file stands in for its class: users
-            # of the class are reached as inferred.
-            through_class = sym in (class_fallback or ()) or depth == 0
+            # rarely resolved without types, so a reached method stands in for its class:
+            # users of the class are reached as inferred. A guess never builds on a guess:
+            # only methods reached through confirmed links stand in for their class.
+            through_class = not cur.inferred
             if cls is not None:
                 for src, eid, typ, conf in idx.rev.get(cls, ()):
                     if typ == "inherits":
@@ -211,7 +224,7 @@ def blast_cone(
                     elif name in CONSTRUCTORS:
                         # `Cls(...)` runs the initialiser: every caller of the class is affected.
                         offer(src, cur, eid, typ, conf, cur.inferred or conf == "low")
-                    elif through_class and depth == 0:
+                    elif through_class:
                         offer(src, cur, eid, "uses-class", "low", True)
     return Cone(best, truncated)
 

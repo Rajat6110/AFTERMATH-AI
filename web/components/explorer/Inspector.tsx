@@ -172,6 +172,11 @@ export function FileInspector({
             {hot && <Pill tone="accent">Hot file</Pill>}
             {m.in_cycle && <Pill tone="warn">In an import cycle</Pill>}
             {data.parse_status === "failed" && <Pill tone="seed">Could not parse</Pill>}
+            {data.parse_status === "partial" && (
+              <Pill tone="warn">
+                Partly parsed
+              </Pill>
+            )}
             {data.tested_by.length === 0 && !/(^|\/)tests?\//.test(path) && (
               <Pill tone="muted">No test imports it</Pill>
             )}

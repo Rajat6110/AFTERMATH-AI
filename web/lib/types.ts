@@ -58,6 +58,7 @@ export interface GraphSummary {
   files_in_cycles: number;
   health: number;
   parse_failed: number;
+  parse_partial?: number;
   external_packages: number;
 }
 

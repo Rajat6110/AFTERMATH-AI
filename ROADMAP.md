@@ -314,6 +314,7 @@ base main ← head feat/links · 6 files · +214 −97        [ Investigate with
 - [x] Every affected file shows *why*: the chain from the changed symbol, with the file:line and source text of every link. Inferred links are labelled.
 - [x] Risk shows its factors: six factors with points, maximum and a one-line reason each.
 - [x] Analysis of a 50-file diff on a 2k-file repo finishes in < 20 s. Django (2,944 files), comparing two commits 20 apart: 59 files with 47 Python, **5.4 s**. A 100-Python-file diff takes 7.6 s.
+  *Correction (Phase 5):* the timing holds, but the last Phase 3 tweak was never re-measured on Django. It made every method in the changed file stand in for its class. On that 47-file diff it produced about 1,260 *inferred* findings next to about 680 confirmed ones, within 3 files. Phase 5 added the rule that a guess never builds on a guess, which brings inferred findings down to about 830. Inferred findings are labelled and folded away in the UI, but large repos still show many.
 
 What the measurements changed in the engine:
 - **pytest fixtures are dependencies.** A test that takes `client` depends on the `client` fixture in the nearest `conftest.py`.
@@ -416,6 +417,22 @@ Not built yet; moved to later phases:
 ### Multi-language
 - **Tree-sitter** adapter in `packages/analyzer` → **JavaScript / TypeScript** first (imports/exports, calls, classes), then Java/Go on demand.
 - Language support matrix in Settings; unsupported files clearly labeled.
+
+**Progress: JavaScript / TypeScript done.**
+- **Analyzer:** a tree-sitter parser and outline (`analyzer/ts_parser.py`, `impact/ts_outline.py`) and module resolution (`analyzer/js_modules.py`). Both languages go through the same resolver, graph and blast cone as Python.
+- **Benchmark (`benchmarks/ts_shop`):** the labels were written before the first run. Edges score precision and recall 1.0. One label was added after the first run: a real call through `await import()` that the first labels missed. Impact scores recall 0.92 and precision 1.0 over 6 scenarios. The one missed file is reached only by guessing a method call and then guessing users of its class; a guess on a guess is deliberately not followed.
+- **Cone rules added for JavaScript / TypeScript, kept for Python too:**
+  - an import edge stays on the barrel file it names;
+  - `export *` re-exports each name the target defines;
+  - a module that changes at load time affects every file importing anything from it;
+  - a method reached through confirmed links stands in for its class.
+  Python mutation recall is unchanged: 0.973 on the held-out sample.
+- **Real repositories:**
+  - **zustand:** 52 files, 83 dependencies.
+  - **zod:** 527 files, 1,461 dependencies, 4,889 symbols.
+  - Neither has a failed file. Zustand has 5 files and zod 4 that are *partly parsed*: tree-sitter-typescript 0.23.2 does not know some newer syntax, such as variance annotations (`in T`) and some generic call signatures. 0–6% of each such file is affected, and the rest is analysed.
+  - Commit analyses on both repositories take under 1 s and give TypeScript-aware changed symbols, signatures and evidence chains.
+- [x] A TypeScript repo produces a usable dependency graph and impact analysis.
 
 ### Product completion
 - **Settings & Integrations:** GitHub connection, repo permissions, excluded paths, languages, risk-factor weights, agent effort/budget, auto-comment policy.

@@ -16,7 +16,7 @@ from typing import Any
 import networkx as nx
 from sqlalchemy import func, select
 
-from aftermath.analyzer.pipeline import is_test_path
+from aftermath.analyzer.pipeline import ANALYSED_LANGUAGES, is_test_path
 from aftermath.db.models import DependencyEdge, File, Revision, Symbol
 from aftermath.db.session import session_scope
 
@@ -69,12 +69,28 @@ class FileGraph:
             "parse_failed": sum(
                 1 for n in self.g.nodes if self.g.nodes[n]["parse_status"] == "failed"
             ),
+            "parse_partial": sum(
+                1 for n in self.g.nodes if self.g.nodes[n]["parse_status"] == "partial"
+            ),
             "external_packages": len(self.externals),
         }
 
 
 _cache: dict[tuple[int, datetime | None], FileGraph] = {}
 _lock = threading.Lock()
+
+
+def _is_barrel(path: str) -> bool:
+    """Package entry files (__init__.py, index.ts, ...) are meant to be imported widely."""
+    base = posixpath.basename(path)
+    return base == "__init__.py" or base.split(".")[0] == "index"
+
+
+def _label(path: str) -> str:
+    base = posixpath.basename(path)
+    if _is_barrel(path):
+        return f"{posixpath.basename(posixpath.dirname(path)) or '.'}/{base}"
+    return base
 
 
 def get_file_graph(revision_id: int) -> FileGraph:
@@ -100,7 +116,7 @@ def build_file_graph(revision_id: int) -> FileGraph:
             select(File.id, File.path, File.loc, File.parse_status).where(
                 File.revision_id == revision_id,
                 File.excluded_reason.is_(None),
-                File.language == "Python",
+                File.language.in_(ANALYSED_LANGUAGES),
             )
         ).all()
         edges = s.execute(
@@ -215,7 +231,10 @@ def health_score(
     """A 0–100 structural health heuristic. Every point lost is listed with its reason."""
     n = g.number_of_nodes()
     if n == 0:
-        return {"score": 0, "factors": [{"name": "No Python files", "penalty": 100, "detail": ""}]}
+        return {
+            "score": 0,
+            "factors": [{"name": "No analysable source files", "penalty": 100, "detail": ""}],
+        }
     factors: list[dict[str, Any]] = []
 
     def lose(name: str, penalty: float, detail: str) -> None:
@@ -243,7 +262,7 @@ def health_score(
 
     threshold = max(10, int(0.3 * n))
     # A package __init__.py is meant to be imported widely, so it is not counted here.
-    gods = [x for x in sources if g.in_degree(x) > threshold and not x.endswith("__init__.py")]
+    gods = [x for x in sources if g.in_degree(x) > threshold and not _is_barrel(x)]
     lose(
         "Overloaded modules",
         min(10.0, 3 * len(gods)),
@@ -291,9 +310,7 @@ def file_graph_view(
         "nodes": [
             {
                 "id": n,
-                "label": posixpath.basename(n)
-                if not n.endswith("__init__.py")
-                else f"{posixpath.basename(posixpath.dirname(n)) or '.'}/__init__.py",
+                "label": _label(n),
                 "path": n,
                 "loc": g.nodes[n]["loc"],
                 "importers": g.in_degree(n),

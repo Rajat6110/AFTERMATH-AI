@@ -22,7 +22,7 @@ HIGH, MEDIUM = 50, 25
 
 @dataclass
 class RiskInputs:
-    graph_files: int  # Python files in the dependency graph
+    graph_files: int  # source files in the dependency graph
     direct: int  # affected non-test files at depth 1
     transitive: int  # affected non-test files at depth 2+
     breaking: list[tuple[str, int]] = field(default_factory=list)  # (public symbol, dependants)
@@ -59,7 +59,7 @@ def score(i: RiskInputs) -> tuple[int, str, list[dict]]:
             MAX["reach"] * min(1.0, weighted / scale),
             f"{i.direct} direct · {i.transitive} transitive",
             f"{i.direct + i.transitive} source files depend on the changed code"
-            f" ({i.graph_files} Python files in the repository).",
+            f" ({i.graph_files} source files in the dependency graph).",
         )
     )
 

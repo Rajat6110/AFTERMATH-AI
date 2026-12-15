@@ -12,6 +12,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from aftermath.analyzer.ts_parser import JS_EXTENSIONS
 from aftermath.config import Settings, get_settings
 from aftermath.db import audit
 from aftermath.db.models import (
@@ -166,7 +167,8 @@ def _source(ctx: dict[str, Any], repo_dir: Path, settings: Settings) -> sources.
 
 
 def _is_python(path: str) -> bool:
-    return path.endswith((".py", ".pyi"))
+    """Whether the change engine understands this file (Python, JavaScript, TypeScript)."""
+    return path.endswith((".py", ".pyi", *JS_EXTENSIONS))
 
 
 def _file_rows(files: list[FileDiff], settings: Settings) -> list[dict[str, Any]]:
@@ -187,7 +189,7 @@ def _file_rows(files: list[FileDiff], settings: Settings) -> list[dict[str, Any]
                 "analysed": _is_python(fd.path) and not why,
                 "note": why
                 if why
-                else (None if _is_python(fd.path) else "not analysed: not Python"),
+                else (None if _is_python(fd.path) else "not analysed: language not supported yet"),
             }
         )
     return rows
