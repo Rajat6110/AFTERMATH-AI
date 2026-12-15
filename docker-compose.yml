@@ -1,0 +1,47 @@
+# Full local stack: docker compose up --build  →  http://localhost:3000
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: aftermath
+      POSTGRES_PASSWORD: aftermath
+      POSTGRES_DB: aftermath
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aftermath"]
+      interval: 3s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+
+  api:
+    build: ./backend
+    environment: &backend-env
+      AFTERMATH_DATABASE_URL: postgresql+psycopg://aftermath:aftermath@postgres:5432/aftermath
+      AFTERMATH_REDIS_URL: redis://redis:6379/0
+      AFTERMATH_JOB_BACKEND: arq
+      AFTERMATH_GITHUB_TOKEN: ${AFTERMATH_GITHUB_TOKEN:-}
+    volumes: [repos:/data]
+    ports: ["${API_PORT:-8000}:8000"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_started }
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "aftermath.jobs.worker"]
+    environment: *backend-env
+    volumes: [repos:/data]
+    depends_on: [api]
+
+  web:
+    build:
+      context: ./web
+      args: { API_URL: "http://api:8000" }
+    ports: ["${WEB_PORT:-3000}:3000"]
+    depends_on: [api]
+
+volumes:
+  pgdata:
+  repos:

@@ -40,7 +40,7 @@ This roadmap turns the *Aftermath AI Project Proposal* into **5 build phases**. 
 | `--ok` | `#4ADE80` | Low risk, passing tests |
 | `--info` | `#818CF8` | agent / AI-generated content |
 
-**Type:** Inter (UI) + JetBrains Mono (paths, code, numbers). Section labels in small caps tracking-wide (`STATS`, `HOT FILES`, `BLAST A DIFF`).
+**Type:** IBM Plex Sans (UI) + IBM Plex Mono (paths, code, numbers). Section labels in small caps tracking-wide (`STATS`, `HOT FILES`, `BLAST A DIFF`).
 **Components:** `Card`, `StatRow`, `Pill` (live / nominal / severity), `HotFileRow` (flame icon + mono path + count), `Legend`, `RiskChip`, `ScoreCard`, `AgentStep`, `DiffView`, `GraphCanvas`, `EmptyState` (dashed border, like *Nothing selected*).
 **Icons:** lucide. **Motion:** subtle — node hover glow, pulse on `live` dot, streaming agent steps.
 
@@ -124,23 +124,28 @@ This roadmap turns the *Aftermath AI Project Proposal* into **5 build phases**. 
 | Infra | **Docker Compose** locally → container deploy (Render/Fly/AWS) in P5 | |
 | Quality | pytest, ruff, mypy · vitest, Playwright · GitHub Actions CI | |
 
-### Monorepo layout
+### Repository layout
+
+One Python package for the whole backend keeps imports simple; each concern is a subpackage.
 
 ```
 aftermath-ai/
-├─ apps/
-│  ├─ api/                 FastAPI app (routers, schemas, deps)
-│  ├─ worker/              arq jobs: ingest, parse, graph, impact, investigate
-│  └─ web/                 Next.js dashboard
-├─ packages/
-│  ├─ analyzer/            parsers (python_ast, treesitter), symbol + edge extraction
-│  ├─ graph/               graph service: metrics, cones, clusters, cycles
-│  ├─ impact/              diff parsing, changed-symbol mapping, risk rules
-│  ├─ agents/              LangGraph graph, agent nodes, tools, prompts
-│  └─ sandbox/             docker test runner
+├─ backend/
+│  ├─ aftermath/
+│  │  ├─ api/              FastAPI routers, schemas
+│  │  ├─ jobs/             inline + arq job runners, worker entry point
+│  │  ├─ db/               models, sessions, audit trail
+│  │  ├─ ingest/           URL validation, safe git access, file filters, scan pipeline  (P1)
+│  │  ├─ analyzer/         parsers (python_ast → treesitter), symbols + edges            (P2)
+│  │  ├─ graph/            metrics, cones, clusters, cycles                              (P2)
+│  │  ├─ impact/           diff parsing, changed symbols, risk rules                     (P3)
+│  │  ├─ agents/           LangGraph graph, agent nodes, tools, prompts                  (P4)
+│  │  └─ sandbox/          docker test runner                                            (P4)
+│  ├─ alembic/             migrations
+│  └─ tests/
+├─ web/                    Next.js dashboard
 ├─ benchmarks/             curated repos + ground-truth impact sets (eval)
-├─ infra/                  docker-compose, Dockerfiles, migrations
-└─ docs/                   ADRs, API reference, this roadmap
+└─ docker-compose.yml
 ```
 
 ---
@@ -168,7 +173,7 @@ Proposal mapping: proposal phases 1→P1 · 2+3→P2 · 4→P3 · 5+6→P4 · 7 
 ### Backend
 - Monorepo scaffold, Docker Compose (api, worker, web, postgres, redis), CI (lint + test on every push).
 - Alembic migrations for `repository`, `revision`, `file`, `analysis_run`, `audit_event`.
-- **Repo connection:** (a) public URL, (b) GitHub OAuth / GitHub App install with **explicit repo selection** (least privilege: contents read, metadata read).
+- **Repo connection:** (a) public URL or `owner/name`, (b) private repos through a server-side fine-grained token (read-only Contents + Metadata) with a picker of the token's repos. *GitHub OAuth sign-in and the GitHub App install flow move to Phase 5, where they need a registered app and user accounts.*
 - **Ingestion job:** shallow clone into a temp workspace → walk tree → language detection (extension + shebang) → `content_hash` per file → store tree.
 - **Safety filters on by default:** skip `.env*`, `*.pem`, `*.key`, `id_rsa*`, `secrets.*`, `node_modules/`, `.venv/`, `dist/`, files > 1 MB, binaries. Excluded paths are recorded and shown, never silently dropped.
 - Run lifecycle: `queued → cloning → indexing → done | failed`, progress %, emitted over **SSE** (`/runs/{id}/events`).
@@ -194,11 +199,11 @@ Proposal mapping: proposal phases 1→P1 · 2+3→P2 · 4→P3 · 5+6→P4 · 7 
 - Connect-repository modal (URL or GitHub picker) with live progress.
 
 ### Exit criteria
-- [ ] Connect a public Python repo by URL → scan completes → appears on Dashboard with correct file count and language split.
-- [ ] GitHub-connected private repo works with only the selected repo visible.
-- [ ] Secret files are excluded and listed as excluded.
-- [ ] Every repo access written to `audit_event`.
-- [ ] CI green; `docker compose up` brings up the whole stack.
+- [x] Connect a public Python repo by URL → scan completes → appears on Dashboard with correct file count and language split.
+- [ ] Private repo through a server token (code path in place; needs a real token to verify).
+- [x] Secret files are excluded and listed as excluded, and the API refuses to serve them.
+- [x] Every repo access written to `audit_event`.
+- [x] Tests green on SQLite and PostgreSQL; `docker compose up` brings up the whole stack (verified end to end in a browser).
 
 ---
 
