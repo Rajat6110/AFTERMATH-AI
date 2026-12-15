@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from aftermath import __version__
-from aftermath.api.routers import repos, runs, system
+from aftermath.api.routers import graph, repos, runs, system
 from aftermath.config import get_settings
 
 
@@ -31,6 +31,7 @@ def create_app() -> FastAPI:
     app.include_router(system.router)
     app.include_router(repos.router)
     app.include_router(runs.router)
+    app.include_router(graph.router)
     return app
 
 

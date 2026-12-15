@@ -15,18 +15,17 @@ from typing import Any
 
 from sqlalchemy import delete, select
 
+from aftermath.analyzer.pipeline import analyze_revision
 from aftermath.config import Settings, get_settings
 from aftermath.db import audit
 from aftermath.db.models import AnalysisRun, File, Repository, Revision
 from aftermath.db.session import session_scope
+from aftermath.graph.service import build_file_graph
 from aftermath.ingest import git
 from aftermath.ingest.filters import exclusion_reason, looks_binary
 from aftermath.ingest.languages import detect_language, is_code
 
 log = logging.getLogger(__name__)
-
-# Hooks run after the file index is written (Phase 2 registers the code analyzer here).
-POST_INDEX_HOOKS: list[Any] = []
 
 
 def repo_path(settings: Settings, repository_id: int) -> Path:
@@ -160,11 +159,15 @@ def _scan(
                 [{**r, "revision_id": revision_id} for r in rows[start : start + 1000]],
             )
 
-    progress.update("stats", 88, "Computing repository stats", force=True)
-    stats = _compute_stats(rows, dest)
+    progress.update("analyzing", 88, "Parsing Python files", force=True)
+    analysis = analyze_revision(revision_id, dest, progress)
 
-    for hook in POST_INDEX_HOOKS:
-        hook(run_id=run_id, revision_id=revision_id, repo_dir=dest, progress=progress)
+    progress.update("graph", 95, "Building dependency graph", force=True)
+    stats = _compute_stats(rows, dest)
+    graph = build_file_graph(revision_id)
+    stats["analysis"] = analysis
+    stats["graph"] = graph.summary()
+    stats["hot_files"] = graph.hot_files(5)
 
     with session_scope() as s:
         repo = s.get(Repository, repository_id)

@@ -55,8 +55,10 @@ export interface GraphSummary {
   edges: number;
   symbols: number;
   cycles: number;
+  files_in_cycles: number;
   health: number;
   parse_failed: number;
+  external_packages: number;
 }
 
 export interface Repo {
@@ -130,4 +132,130 @@ export interface Health {
   database: boolean;
   job_backend: string;
   version: string;
+}
+
+// ── Phase 2: dependency graph ────────────────────────────────────────────────
+
+export type GraphLevel = "file" | "symbol";
+
+export interface GraphNode {
+  id: string;
+  label: string;
+  path: string | null;
+  importers: number;
+  imports: number;
+  heat: number;
+  hot: boolean;
+  cluster: number;
+  in_cycle: boolean;
+  is_test: boolean;
+  loc?: number;
+  folder?: string;
+  parse_status?: string;
+  kind?: string;
+  qualified_name?: string;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  types: string[];
+  weight: number;
+  confidence: string;
+}
+
+export interface GraphView {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  stats: Partial<GraphSummary> & { shown: number; max: number; total: number };
+}
+
+export interface HotFile {
+  path: string;
+  importers: number;
+  imports: number;
+  loc: number;
+  in_cycle: boolean;
+}
+
+export interface HealthFactor {
+  name: string;
+  penalty: number;
+  detail: string;
+}
+
+export interface RepoHealth {
+  score: number;
+  factors: HealthFactor[];
+  summary: GraphSummary;
+  external_packages: [string, number][];
+}
+
+export interface SymbolRef {
+  id: number;
+  qualified_name: string;
+  kind: string;
+}
+
+export interface EdgeRow {
+  type: "imports" | "calls" | "inherits" | "tests";
+  confidence: "high" | "medium" | "low";
+  line: number | null;
+  evidence: string | null;
+  external: string | null;
+  source_path: string;
+  target_path: string | null;
+  source_symbol: SymbolRef;
+  target_symbol: SymbolRef | null;
+}
+
+export interface FileSymbol {
+  id: number;
+  name: string;
+  qualified_name: string;
+  kind: string;
+  start_line: number;
+  end_line: number;
+  signature: string | null;
+  docstring: string | null;
+  is_public: boolean;
+  is_test: boolean;
+  used_by: number;
+}
+
+export interface FileDetail {
+  path: string;
+  language: string | null;
+  loc: number;
+  parse_status: string;
+  metrics: {
+    importers: number;
+    imports: number;
+    pagerank: number;
+    in_cycle: boolean;
+    cluster: number | null;
+  };
+  cycle: string[] | null;
+  tested_by: string[];
+  incoming: EdgeRow[];
+  outgoing_internal: EdgeRow[];
+  outgoing_external: string[];
+  symbols: FileSymbol[];
+}
+
+export interface SymbolHit {
+  id: number;
+  name: string;
+  qualified_name: string;
+  kind: string;
+  path: string;
+  start_line: number;
+}
+
+export interface SymbolDetail extends SymbolHit {
+  end_line: number;
+  signature: string | null;
+  docstring: string | null;
+  callers: EdgeRow[];
+  callees: EdgeRow[];
 }

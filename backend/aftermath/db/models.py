@@ -145,3 +145,58 @@ class AuditEvent(Base):
     target: Mapped[str | None] = mapped_column(String(1024))
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Symbol(Base):
+    """A module, class, function or method defined in a file (Phase 2)."""
+
+    __tablename__ = "symbol"
+    __table_args__ = (
+        Index("ix_symbol_revision", "revision_id"),
+        Index("ix_symbol_file", "file_id"),
+        Index("ix_symbol_qualname", "revision_id", "qualified_name"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision_id: Mapped[int] = mapped_column(ForeignKey("revision.id", ondelete="CASCADE"))
+    file_id: Mapped[int] = mapped_column(ForeignKey("file.id", ondelete="CASCADE"))
+    parent_id: Mapped[int | None] = mapped_column(ForeignKey("symbol.id", ondelete="CASCADE"))
+    name: Mapped[str] = mapped_column(String(512))
+    qualified_name: Mapped[str] = mapped_column(String(2048))
+    kind: Mapped[str] = mapped_column(String(32))  # module | class | function | method
+    start_line: Mapped[int] = mapped_column(Integer)
+    end_line: Mapped[int] = mapped_column(Integer)
+    signature: Mapped[str | None] = mapped_column(Text)
+    docstring: Mapped[str | None] = mapped_column(Text)
+    is_public: Mapped[bool] = mapped_column(default=True)
+    is_test: Mapped[bool] = mapped_column(default=False)
+
+
+class DependencyEdge(Base):
+    """A dependency between two files (and, when known, two symbols), with its evidence."""
+
+    __tablename__ = "dependency_edge"
+    __table_args__ = (
+        Index("ix_edge_revision", "revision_id"),
+        Index("ix_edge_source_file", "source_file_id"),
+        Index("ix_edge_target_file", "target_file_id"),
+        Index("ix_edge_target_symbol", "target_symbol_id"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    revision_id: Mapped[int] = mapped_column(ForeignKey("revision.id", ondelete="CASCADE"))
+    source_file_id: Mapped[int] = mapped_column(ForeignKey("file.id", ondelete="CASCADE"))
+    target_file_id: Mapped[int | None] = mapped_column(ForeignKey("file.id", ondelete="CASCADE"))
+    source_symbol_id: Mapped[int | None] = mapped_column(
+        ForeignKey("symbol.id", ondelete="CASCADE")
+    )
+    target_symbol_id: Mapped[int | None] = mapped_column(
+        ForeignKey("symbol.id", ondelete="CASCADE")
+    )
+    target_external: Mapped[str | None] = mapped_column(String(512))  # e.g. "requests"
+    relationship_type: Mapped[str] = mapped_column(String(32))  # imports|calls|inherits|tests
+    confidence: Mapped[str] = mapped_column(String(16))  # high | medium | low
+    line: Mapped[int] = mapped_column(Integer)
+    evidence: Mapped[str] = mapped_column(Text)  # the source line that creates the dependency
+    # False for imports inside functions or `if TYPE_CHECKING:` (they cannot form import cycles)
+    runtime: Mapped[bool] = mapped_column(default=True)

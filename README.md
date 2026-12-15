@@ -9,7 +9,7 @@ on each other, and shows which parts of the codebase a change could affect. See
 | Phase | Status |
 |---|---|
 | 1 · Foundation & repository ingestion | ✅ done |
-| 2 · Code intelligence & dependency explorer | 🚧 in progress |
+| 2 · Code intelligence & dependency explorer | ✅ done |
 | 3 · Change impact engine | planned |
 | 4 · AI investigation & test assistance | planned |
 | 5 · GitHub integration, more languages, production | planned |
@@ -26,6 +26,17 @@ on each other, and shows which parts of the codebase a change could affect. See
   commits on hover.
 - **Repository page**: file tree, file viewer, language breakdown, commits, re-scan, remove.
 - **Audit log** of every repository access and scan; **Settings** page showing the rules in force.
+- **Code intelligence (Python)**: every Python file is parsed with `ast` into classes, functions and
+  methods, plus import, call, inheritance and test edges. Each edge records the line that created
+  it and a confidence level (high, medium or low). Function-level and `TYPE_CHECKING` imports are
+  marked as not loaded at import time, so they don't count as cycles.
+- **Dependency explorer** (`/explorer`): a WebGL graph of files or symbols.
+  - Hot files, plus import cycles found from load-time imports only.
+  - A structural health score that lists every point it takes off.
+  - Search across files and symbols.
+  - An inspector showing who imports a file, what it imports, external packages, which tests
+    reach it, and its symbols.
+  - Clicking any evidence line opens the source with that line highlighted.
 
 ## Run it
 
@@ -91,10 +102,13 @@ cd web && npm run e2e                             # browser test; needs the stac
 backend/     FastAPI API, scan worker, analyzers (Python package `aftermath`)
   aftermath/api/       HTTP routes and schemas
   aftermath/ingest/    URL validation, safe git access, file filters, scan pipeline
+  aftermath/analyzer/  Python parser, module resolution, symbol and edge extraction
+  aftermath/graph/     dependency graph, cycles, clusters, centrality, health score
   aftermath/jobs/      inline and Redis job runners
   aftermath/db/        SQLAlchemy models, sessions, audit trail
   alembic/             database migrations
   tests/
-web/         Next.js dashboard
+web/         Next.js dashboard and dependency explorer (Sigma.js)
+benchmarks/  hand-labelled repositories that measure analyzer precision and recall
 docker-compose.yml
 ```

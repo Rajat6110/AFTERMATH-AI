@@ -1,4 +1,4 @@
-/* Phase 1 end-to-end smoke test.
+/* End-to-end smoke test: Phase 1 ingestion and Phase 2 dependency explorer.
  * Needs the API (with a worker) on :8000 and the web app on :3000, and network access to GitHub.
  * Usage: node e2e/smoke.cjs [screenshotDir]
  */
@@ -74,6 +74,51 @@ function check(cond, msg) {
   check(true, "file preview shows source code");
   await page.screenshot({ path: `${OUT}/p1-file.png` });
 
+  // Phase 2: dependency explorer.
+  await page.getByRole("link", { name: /Open explorer/ }).click();
+  await page.waitForURL(/\/explorer\?repo=\d+/);
+  await page.locator('[data-testid="graph-canvas"] canvas').first().waitFor({ timeout: 30000 });
+  await page.waitForFunction(() => !document.body.innerText.includes("Laying out"), null, { timeout: 30000 });
+  check(true, "explorer draws the dependency graph");
+  const hot = page.locator('[data-testid="hot-files"] button');
+  await hot.first().waitFor({ timeout: 10000 });
+  check((await hot.first().innerText()).includes("exc.py"), "hot files list exc.py first (most imported)");
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${OUT}/p2-explorer.png` });
+
+  await hot.first().click();
+  await page.locator('[data-testid="inspector-title"]', { hasText: "src/itsdangerous/exc.py" }).waitFor();
+  const incoming = page.locator('[data-testid="inspector-incoming"]');
+  await incoming.getByText("src/itsdangerous/__init__.py").waitFor();
+  check(true, "inspector lists the files that import exc.py");
+  const evidence = incoming.getByRole("button", { name: /from \.exc import BadData/ }).first();
+  await evidence.waitFor();
+  check(true, "each dependency shows the source line that created it");
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${OUT}/p2-inspector.png` });
+
+  await evidence.click();
+  const dialog = page.getByRole("dialog");
+  await dialog.locator("tr.bg-accent\\/10", { hasText: "from .exc import BadData" }).waitFor({ timeout: 10000 });
+  check(true, "clicking evidence opens the source at the highlighted line");
+  await page.screenshot({ path: `${OUT}/p2-code.png` });
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "detached" });
+
+  await page.getByLabel("Search the graph").fill("Signer");
+  await page.getByRole("button", { name: /^class\s*Signer/ }).first().click();
+  await page.locator('[data-testid="inspector-title"]', { hasText: "src/itsdangerous/signer.py" }).waitFor();
+  await page.getByRole("dialog").getByText("class Signer").first().waitFor({ timeout: 10000 });
+  check(true, "symbol search jumps to the file and definition");
+  await page.keyboard.press("Escape");
+
+  await page.getByRole("tab", { name: "Symbols" }).click();
+  await page.getByTestId("shown-count").getByText(/symbols/).waitFor({ timeout: 15000 });
+  await page.locator('[data-testid="graph-canvas"] canvas').first().waitFor({ timeout: 30000 });
+  check(true, "symbol-level graph renders");
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${OUT}/p2-symbols.png` });
+
   // Audit log.
   await page.goto(`${BASE}/audit`);
   await page.getByText("repo.scan.completed").first().waitFor({ timeout: 10000 });
@@ -87,7 +132,7 @@ function check(cond, msg) {
   const real = errors.filter((e) => !e.includes("favicon") && !e.includes("status of 422"));
   check(real.length === 0, `no browser errors (${real.join(" | ")})`);
   await browser.close();
-  console.log("Phase 1 smoke test passed");
+  console.log("Smoke test passed (phases 1 and 2)");
 })().catch((e) => {
   console.error(e);
   process.exit(1);
