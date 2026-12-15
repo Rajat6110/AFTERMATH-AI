@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -526,9 +527,14 @@ def hotspots(
         .order_by(ChangeAnalysis.id.desc())
         .limit(500)
     ).all()
-    now_end = max([int(a.created_at.timestamp()) for a in analyses] + [end])
+
+    def ts(t: datetime) -> float:  # SQLite returns naive UTC datetimes
+        return (t if t.tzinfo else t.replace(tzinfo=UTC)).timestamp()
+
+    # Weeks end at the latest analysis; whole seconds would push that analysis past the end.
+    now_end = max([ts(a.created_at) for a in analyses] + [float(end)])
     for created, score, level in analyses:
-        slot = weeks - 1 - int((now_end - created.timestamp()) // week)
+        slot = weeks - 1 - int(max(0.0, now_end - ts(created)) // week)
         if 0 <= slot < weeks:
             risk[slot]["analyses"] += 1
             risk[slot]["high"] += level == "high"

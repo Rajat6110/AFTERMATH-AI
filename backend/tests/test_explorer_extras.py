@@ -94,3 +94,18 @@ def test_hotspots(client, owned_shop):
     assert h["files"][0]["path"] == "src/shop/utils/money.py"
     assert all(not f["path"].startswith("tests/") for f in h["files"])
     assert len(h["risk"]) == 4
+
+
+def test_hotspots_count_every_analysis(client, owned_shop):
+    sha = client.get(f"/api/repos/{owned_shop}/commits?limit=1").json()[0]["sha"]
+    levels = []
+    for _ in range(2):  # the newest analysis must land in the last week too
+        r = client.post(f"/api/repos/{owned_shop}/analyses", json={"kind": "commit", "commit": sha})
+        assert r.status_code == 202, r.text
+        wait_for_inline_jobs()
+        a = client.get(f"/api/analyses/{r.json()['id']}").json()
+        assert a["status"] == "done", (a["status"], a.get("error"), a.get("created_at"))
+        levels.append(a["risk_level"])
+    risk = client.get(f"/api/repos/{owned_shop}/hotspots?weeks=4").json()["risk"]
+    assert sum(r["analyses"] for r in risk) == 2, risk
+    assert risk[-1]["analyses"] == 2 and risk[-1]["high"] == levels.count("high")
