@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { analysisTitle, RiskChip } from "@/components/changes/meta";
+import { ReviewDrafts } from "@/components/github/ReviewDrafts";
 import { AgentTimeline } from "@/components/investigations/AgentTimeline";
 import { FindingCard } from "@/components/investigations/FindingCard";
 import { GeneratedTestCard } from "@/components/investigations/GeneratedTestCard";
@@ -154,6 +155,10 @@ function Report({ inv, onOpen }: { inv: InvestigationDetail; onOpen: (t: SourceT
             ))}
           </div>
         </section>
+      )}
+
+      {inv.analysis?.kind === "pr" && inv.analysis.pr_number && inv.findings.length > 0 && (
+        <ReviewDrafts investigationId={inv.id} prNumber={inv.analysis.pr_number} />
       )}
 
       {(r.open_questions?.length ?? 0) > 0 && (

@@ -181,8 +181,10 @@ def from_pull_request(
     name: str,
     default_branch: str,
     settings: Settings,
+    token: str | None = None,
 ) -> ChangeSource:
-    info = pull_request_info(owner, name, number, settings.github_token)
+    token = token or settings.github_token
+    info = pull_request_info(owner, name, number, token)
     base_branch = (info or {}).get("base", {}).get("ref") or default_branch
     try:
         git.run_git(
@@ -196,7 +198,7 @@ def from_pull_request(
             ],
             cwd=repo,
             timeout=settings.clone_timeout_seconds,
-            extra=git._auth_args(url, settings.github_token),
+            extra=git._auth_args(url, token),
         )
     except git.GitError as exc:
         raise SourceError(f"Pull request #{number} was not found.") from exc

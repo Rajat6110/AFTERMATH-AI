@@ -9,6 +9,7 @@ import { Button, Spinner } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
 import type { AnalysisBrief, AnalysisKind, Commit, PullRequest, Repo } from "@/lib/types";
+import { RiskChip } from "./meta";
 
 type Body = { kind: AnalysisKind; commit?: string; base?: string; head?: string; pr?: number; diff?: string; title?: string };
 
@@ -232,6 +233,17 @@ function PullTab({ repo, busy, onRun }: TabProps) {
                 <span className="font-mono text-[12px] text-accent">#{p.number}</span>
                 <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{p.title}</span>
                 {p.draft && <span className="text-[11px] text-faint">draft</span>}
+                {p.analysis ? (
+                  p.analysis.status === "done" ? (
+                    <RiskChip level={p.analysis.risk_level} />
+                  ) : p.analysis.status === "failed" ? (
+                    <span className="text-[11px] text-seed">analysis failed</span>
+                  ) : (
+                    <span className="text-[11px] text-accent">analysing</span>
+                  )
+                ) : (
+                  <span className="text-[11px] text-faint">not analysed</span>
+                )}
                 <span className="shrink-0 font-mono text-[11px] text-faint">
                   {p.base} ← {p.head}
                 </span>

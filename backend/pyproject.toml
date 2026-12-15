@@ -17,6 +17,7 @@ dependencies = [
   "tree-sitter>=0.25,<0.30",
   "tree-sitter-javascript>=0.23,<0.30",
   "tree-sitter-typescript>=0.23,<0.30",
+  "pyjwt[crypto]>=2.8",
 ]
 
 [project.optional-dependencies]

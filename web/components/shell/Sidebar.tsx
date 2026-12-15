@@ -95,7 +95,7 @@ export function Sidebar() {
           </div>
         </div>
       </nav>
-      <p className="border-t border-line px-5 py-4 font-mono text-[11px] text-faint">v0.4 · phase 4</p>
+      <p className="border-t border-line px-5 py-4 font-mono text-[11px] text-faint">v0.5 · phase 5</p>
     </aside>
   );
 }

@@ -53,6 +53,9 @@ class Repository(Base):
     url: Mapped[str] = mapped_column(String(1024))
     default_branch: Mapped[str | None] = mapped_column(String(255))
     installation_id: Mapped[int | None] = mapped_column(Integer)
+    # GitHub write policy, set by a person in the UI. Every write is off until enabled:
+    # {"github_checks": bool, "review_comments": "off" | "approval", "fail_on_high": bool}
+    settings: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, server_default="{}")
     status: Mapped[str] = mapped_column(String(32), default="pending")  # pending|ready|failed
     stats: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     latest_revision_id: Mapped[int | None] = mapped_column(
@@ -403,3 +406,50 @@ class ArchitectureBrief(Base):
     model: Mapped[str] = mapped_column(String(64))
     brief: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+# ── Phase 5: GitHub integration ────────────────────────────────────────────────────────
+
+
+class GitHubCheck(Base):
+    """The check run Aftermath keeps on a pull request's head commit."""
+
+    __tablename__ = "github_check"
+    __table_args__ = (Index("ix_github_check_repo_pr", "repository_id", "pr_number"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("change_analysis.id", ondelete="CASCADE"))
+    repository_id: Mapped[int] = mapped_column(ForeignKey("repository.id", ondelete="CASCADE"))
+    pr_number: Mapped[int] = mapped_column(Integer)
+    head_sha: Mapped[str] = mapped_column(String(64))
+    check_run_id: Mapped[int | None] = mapped_column(Integer)
+    # skipped (policy off) | in_progress | completed | failed (GitHub refused or unreachable)
+    status: Mapped[str] = mapped_column(String(16), default="skipped")
+    conclusion: Mapped[str | None] = mapped_column(String(16))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class ReviewDraft(Base):
+    """A pull request review comment drafted from a finding; posted only when a person says so."""
+
+    __tablename__ = "review_draft"
+    __table_args__ = (Index("ix_review_draft_inv", "investigation_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    investigation_id: Mapped[int] = mapped_column(
+        ForeignKey("investigation.id", ondelete="CASCADE")
+    )
+    finding_id: Mapped[int | None] = mapped_column(
+        ForeignKey("investigation_finding.id", ondelete="SET NULL")
+    )
+    path: Mapped[str] = mapped_column(String(2048))
+    line: Mapped[int] = mapped_column(Integer)
+    body: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(16), default="draft")  # draft|posted|failed
+    github_comment_id: Mapped[int | None] = mapped_column(Integer)
+    url: Mapped[str | None] = mapped_column(String(1024))
+    error: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

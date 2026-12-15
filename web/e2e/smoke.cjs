@@ -248,12 +248,30 @@ function check(cond, msg) {
   check(true, "settings page renders exclusion rules");
   const providerRows = await page.locator('[data-testid="ai-providers"] tbody tr').count();
   check(providerRows === 11, `settings lists the ${providerRows} supported AI providers`);
+  await page.getByText("GitHub App", { exact: true }).waitFor();
+  check(true, "settings shows the GitHub App and webhook status");
+
+  // Phase 5: per-repository GitHub write policy (everything starts off).
+  await page.goto(`${BASE}/repos/${repoId}`);
+  const policy = page.getByTestId("github-policy");
+  await policy.waitFor({ timeout: 15000 });
+  const checksSwitch = policy.getByRole("switch", { name: "Post a check run on pull requests" });
+  check((await checksSwitch.getAttribute("aria-checked")) === "false", "GitHub check runs are off until enabled");
+  await checksSwitch.click();
+  await page.waitForFunction(() => document.querySelector('[role="switch"][aria-label="Post a check run on pull requests"]')?.getAttribute("aria-checked") === "true");
+  await page.reload();
+  await page.getByRole("switch", { name: "Post a check run on pull requests" }).waitFor();
+  check((await page.getByRole("switch", { name: "Post a check run on pull requests" }).getAttribute("aria-checked")) === "true", "enabling check runs is saved");
+  await page.screenshot({ path: `${OUT}/p5-repo-github.png`, fullPage: true });
+  await page.getByRole("switch", { name: "Post a check run on pull requests" }).click();
+  await page.waitForFunction(() => document.querySelector('[role="switch"][aria-label="Post a check run on pull requests"]')?.getAttribute("aria-checked") === "false");
+  check(true, "and can be switched off again");
 
   // The 422 is the deliberate invalid-URL request above.
   const real = errors.filter((e) => !e.includes("favicon") && !e.includes("status of 422"));
   check(real.length === 0, `no browser errors (${real.join(" | ")})`);
   await browser.close();
-  console.log("Smoke test passed (phases 1 to 4)");
+  console.log("Smoke test passed (phases 1 to 5)");
 })().catch((e) => {
   console.error(e);
   process.exit(1);

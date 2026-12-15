@@ -437,6 +437,7 @@ export interface PullRequest {
   base: string;
   updated_at: string;
   draft: boolean;
+  analysis: AnalysisBrief | null;
 }
 
 // ── Phase 4: AI investigation ────────────────────────────────────────────────

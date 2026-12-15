@@ -12,7 +12,7 @@ on each other, and shows which parts of the codebase a change could affect. See
 | 2 · Code intelligence & dependency explorer | ✅ done |
 | 3 · Change impact engine | ✅ done |
 | 4 · AI investigation & test assistance | ✅ built; measurements with a real model pending an API key |
-| 5 · GitHub integration, more languages, production | in progress: JavaScript / TypeScript done |
+| 5 · GitHub integration, more languages, production | in progress: JavaScript / TypeScript and GitHub App done; production pending |
 
 ## What works today
 
@@ -109,6 +109,16 @@ on each other, and shows which parts of the codebase a change could affect. See
   - secret files removed from the workspace.
   The result says whether the test catches the change (passes before, fails after), guards
   behaviour (passes on both), or is broken.
+- **GitHub App** (pull requests).
+  - A signed webhook (`/api/github/webhook`) analyses every opened or updated pull request on a
+    connected repository, and rescans after a push to the default branch.
+  - With the repository's permission, Aftermath posts a **check run**: risk, blast radius, the
+    top 3 findings, the tests to run and a link to the full report.
+  - **Review comments** are drafted from an investigation's findings, anchored to lines in the
+    diff, editable, and posted one at a time when a person clicks *Post*.
+  - Every GitHub write is off per repository until someone turns it on (repository page →
+    GitHub), and every write and webhook is in the audit log. Without an App,
+    `AFTERMATH_GITHUB_TOKEN` is used.
 - **Agents** (`/agents`): what each agent does, its tools and effort, average time and cost, and the
   human-review mistake rate.
 
@@ -155,6 +165,9 @@ All backend settings are environment variables prefixed `AFTERMATH_`:
 | `JOB_BACKEND` | `inline` | `inline` (thread pool) or `arq` (Redis worker) |
 | `REDIS_URL` | `redis://localhost:6379/0` | used when `JOB_BACKEND=arq` |
 | `GITHUB_TOKEN` | — | read-only token for private repositories |
+| `GITHUB_APP_ID`, `GITHUB_APP_PRIVATE_KEY` | — | the Aftermath GitHub App (PEM; escaped `\n` is fine) for check runs and review comments |
+| `GITHUB_WEBHOOK_SECRET` | — | turns on `/api/github/webhook` and verifies every delivery |
+| `PUBLIC_URL` | `http://localhost:3000` | where people open Aftermath (links from GitHub) |
 | `ALLOWED_GIT_HOSTS` | `["github.com"]` | hosts the server may clone from |
 | `ALLOW_LOCAL_REPOS` | `false` | allow `file://` URLs (development and tests only) |
 | `CLONE_DEPTH` | `200` | commits of history fetched |
@@ -225,6 +238,7 @@ backend/     FastAPI API, scan worker, analyzers (Python package `aftermath`)
   aftermath/impact/    diff parsing, change classification, blast cone, risk, test selection
   aftermath/agents/    investigation pipeline, agent loop, evidence tools, prompts, grounding
   aftermath/sandbox/   Docker runner for approved generated tests
+  aftermath/github/    GitHub App client, check runs, review comment drafts
   aftermath/jobs/      inline and Redis job runners
   aftermath/db/        SQLAlchemy models, sessions, audit trail
   alembic/             database migrations

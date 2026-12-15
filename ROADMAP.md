@@ -440,6 +440,22 @@ Not built yet; moved to later phases:
 - **Hotspots over time:** risk & churn trends per module on the Dashboard (sparklines).
 - Explorer extras from CodeFlow: **Cycles** view, **Matrix** view, ownership (CODEOWNERS/blame) in Inspector.
 
+**Progress: GitHub integration done (tested against a fake GitHub API; not yet against a real GitHub App).**
+- **Webhook:** `POST /api/github/webhook` verifies each delivery with HMAC-SHA256 against the configured secret and refuses it otherwise.
+  - `pull_request` (opened, synchronize, reopened, ready for review) queues a pull request analysis.
+  - `push` to the default branch queues a rescan.
+  - `installation` events link repositories to the App.
+- **App authentication:** an RS256 JWT exchanged for installation tokens, cached for 50 minutes. `AFTERMATH_GITHUB_TOKEN` is the fallback. Pull request refs are fetched with the installation token.
+- **Check runs:** posted *in progress* when the analysis starts and *completed* with the summary when it ends: risk, blast radius counts, top 3 findings, tests to run, a factor table and a link to the report. The conclusion is success (low risk) or neutral; it is failure on high risk only if the repository opts in. A GitHub error never fails the analysis.
+- **Review comments:** drafted from the investigation's findings (rejected ones skipped), anchored on a diff line the finding or its evidence cites, editable, and posted one per click as a line comment on the head commit.
+- **Policy per repository**, all off by default: check runs, review comments, and fail on high. Every write and every webhook is audited (`github.*`).
+- **Pull request list** on the Changes page shows each PR's Aftermath status. The Settings page shows the App and webhook status.
+- **Tests:** 8 tests against a recorded fake GitHub (signature checks; JWT verified with the App's public key). They cover no writes without policy; check run created and completed (well under the 5-minute target locally); GitHub failure; review comments refused until allowed, then posted exactly once; and installation and push events.
+- [x] No GitHub write happens without the configured approval (tested).
+- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified end to end against the fake GitHub API only. A real GitHub App and a public URL for the webhook are needed to verify it live.
+
+Not started yet: auth and teams, the deployment setup, OpenTelemetry, the `/metrics` page, Cycles and Matrix views, CODEOWNERS, hotspot trends, and the security pass.
+
 ### Production readiness
 - Auth (GitHub OAuth sign-in), teams/workspaces, rate limits.
 - Deploy: containers for api/worker/web, managed Postgres + Redis, separate isolated sandbox host.

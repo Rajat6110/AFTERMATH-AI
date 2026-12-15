@@ -94,7 +94,9 @@ def run_analysis(analysis_id: int, settings: Settings | None = None) -> None:
             "head_ref": a.head_ref,
             "pr_number": a.pr_number,
             "diff": a.diff_text,
+            "installation_id": repo.installation_id,
         }
+    _github_hook("on_analysis_started", analysis_id)
     try:
         if ctx["revision_id"] is None:
             raise sources.SourceError("Scan the repository before analysing changes.")
@@ -104,6 +106,26 @@ def run_analysis(analysis_id: int, settings: Settings | None = None) -> None:
     except Exception as exc:  # noqa: BLE001 — any failure ends the analysis, with a reason
         log.exception("change analysis %s failed", analysis_id)
         _fail(analysis_id, ctx, f"Analysis failed: {exc}")
+    _github_hook("on_analysis_finished", analysis_id)
+
+
+def _github_hook(name: str, analysis_id: int) -> None:
+    """Pull request check runs (Phase 5). A GitHub problem never fails the analysis."""
+    from aftermath.github import checks
+
+    try:
+        getattr(checks, name)(analysis_id)
+    except Exception:  # noqa: BLE001
+        log.exception("GitHub check update failed for analysis %s", analysis_id)
+
+
+def _github_token(ctx: dict[str, Any], settings: Settings) -> str | None:
+    from aftermath.github.client import GitHubError, token_for
+
+    try:
+        return token_for(ctx.get("installation_id"), settings)
+    except GitHubError:
+        return settings.github_token
 
 
 def _fail(analysis_id: int, ctx: dict[str, Any], message: str) -> None:
@@ -158,6 +180,7 @@ def _source(ctx: dict[str, Any], repo_dir: Path, settings: Settings) -> sources.
             ctx["name"],
             ctx["default_branch"],
             settings,
+            token=_github_token(ctx, settings),
         )
     if kind == "diff":
         return sources.from_pasted(

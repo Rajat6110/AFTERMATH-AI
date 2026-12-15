@@ -33,6 +33,11 @@ function Patterns({ items }: { items: string[] }) {
 
 export default function SettingsPage() {
   const { data } = useQuery({ queryKey: ["settings"], queryFn: () => api.get<SettingsView>("/api/settings") });
+  const gh = useQuery({
+    queryKey: ["github-status"],
+    queryFn: () =>
+      api.get<{ app_configured: boolean; webhook_secret_configured: boolean; webhook_url: string }>("/api/github/status"),
+  });
   return (
     <>
       <PageHeader
@@ -54,12 +59,28 @@ export default function SettingsPage() {
                 )
               }
             />
+            <StatRow
+              label="GitHub App"
+              value={gh.data?.app_configured ? <Pill tone="ok">configured</Pill> : <Pill tone="muted">not set</Pill>}
+            />
+            <StatRow
+              label="Pull request webhooks"
+              value={gh.data?.webhook_secret_configured ? <Pill tone="ok">on</Pill> : <Pill tone="muted">off</Pill>}
+              hint={gh.data?.webhook_secret_configured ? gh.data.webhook_url : undefined}
+            />
             <StatRow label="Allowed hosts" value={data.allowed_git_hosts.join(", ")} />
             <StatRow label="Local repositories" value={data.allow_local_repos ? "allowed (dev)" : "blocked"} />
             <p className="mt-3 text-xs leading-relaxed text-muted">
               Public repositories work without a token. For private ones, set{" "}
               <code className="text-ink">AFTERMATH_GITHUB_TOKEN</code> to a fine-grained token with
               read-only Contents and Metadata access on only the repositories you want analysed.
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-muted">
+              For pull request check runs and review comments, create a GitHub App with Checks and Pull requests write access,
+              subscribe it to Pull request, Push and Installation events, and set{" "}
+              <code className="text-ink">AFTERMATH_GITHUB_APP_ID</code>,{" "}
+              <code className="text-ink">AFTERMATH_GITHUB_APP_PRIVATE_KEY</code> and{" "}
+              <code className="text-ink">AFTERMATH_GITHUB_WEBHOOK_SECRET</code>. Each repository then chooses which writes to allow.
             </p>
           </Card>
           <Card title="Ingestion">

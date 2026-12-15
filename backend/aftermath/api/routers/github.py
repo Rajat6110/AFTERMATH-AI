@@ -1,0 +1,314 @@
+"""GitHub integration (Phase 5): the App webhook, per-repository policy, review comment drafts."""
+
+from __future__ import annotations
+
+import json
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from aftermath.api.deps import ACTOR, get_repo_or_404
+from aftermath.config import get_settings
+from aftermath.db import audit
+from aftermath.db.models import (
+    ChangeAnalysis,
+    GitHubCheck,
+    Investigation,
+    Repository,
+    ReviewDraft,
+)
+from aftermath.db.session import get_db
+from aftermath.github import drafts
+from aftermath.github.checks import DEFAULT_POLICY, policy
+from aftermath.github.client import app_configured, verify_signature
+from aftermath.jobs.queue import enqueue_analysis, enqueue_scan
+
+router = APIRouter(tags=["github"])
+
+PR_ACTIONS = {"opened", "synchronize", "reopened", "ready_for_review"}
+
+
+# ── status and policy ───────────────────────────────────────────────────────────────────────
+
+
+@router.get("/api/github/status")
+def github_status() -> dict[str, Any]:
+    s = get_settings()
+    return {
+        "app_configured": app_configured(s),
+        "webhook_secret_configured": bool(s.github_webhook_secret),
+        "token_configured": bool(s.github_token),
+        "webhook_url": f"{s.public_url.rstrip('/')}/api/github/webhook",
+        "public_url": s.public_url,
+    }
+
+
+class PolicyIn(BaseModel):
+    github_checks: bool | None = None
+    review_comments: Literal["off", "approval"] | None = None
+    fail_on_high: bool | None = None
+
+
+@router.get("/api/repos/{repo_id}/github")
+def repo_github(repo_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    repo = get_repo_or_404(db, repo_id)
+    checks = db.execute(
+        select(GitHubCheck.status, func.count())
+        .where(GitHubCheck.repository_id == repo.id)
+        .group_by(GitHubCheck.status)
+    ).all()
+    return {
+        "provider": repo.provider,
+        "installation_id": repo.installation_id,
+        "policy": policy(repo),
+        "checks": dict(checks),
+    }
+
+
+@router.patch("/api/repos/{repo_id}/github")
+def update_repo_github(
+    repo_id: int, body: PolicyIn, db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """A person decides which GitHub writes Aftermath may make for this repository."""
+    repo = get_repo_or_404(db, repo_id)
+    if repo.provider != "github":
+        raise HTTPException(status_code=409, detail="Only GitHub repositories have GitHub settings")
+    changes = body.model_dump(exclude_none=True)
+    repo.settings = {**DEFAULT_POLICY, **(repo.settings or {}), **changes}
+    audit.record(db, "github.policy.changed", repo.full_name, actor=ACTOR, **changes)
+    db.commit()
+    return repo_github(repo_id, db)
+
+
+# ── webhook ─────────────────────────────────────────────────────────────────────────────────
+
+
+def _repo(db: Session, full_name: str) -> Repository | None:
+    owner, _, name = full_name.partition("/")
+    return db.scalar(
+        select(Repository).where(
+            Repository.provider == "github",
+            func.lower(Repository.owner) == owner.lower(),
+            func.lower(Repository.name) == name.lower(),
+        )
+    )
+
+
+@router.post("/api/github/webhook")
+async def webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
+    secret = get_settings().github_webhook_secret
+    if not secret:
+        raise HTTPException(
+            status_code=503, detail="Webhooks are off: set AFTERMATH_GITHUB_WEBHOOK_SECRET"
+        )
+    body = await request.body()
+    if not verify_signature(secret, body, request.headers.get("X-Hub-Signature-256")):
+        raise HTTPException(status_code=401, detail="Bad signature")
+    event = request.headers.get("X-GitHub-Event", "")
+    delivery = request.headers.get("X-GitHub-Delivery")
+    try:
+        payload = json.loads(body)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Body is not JSON") from exc
+    action = payload.get("action")
+    full = (payload.get("repository") or {}).get("full_name")
+    audit.record(
+        db,
+        "github.webhook.received",
+        full,
+        actor="github",
+        event=event,
+        event_action=action,
+        delivery=delivery,
+    )
+
+    result: dict[str, Any] = {"event": event, "handled": False}
+    if event == "ping":
+        result["handled"] = True
+    elif event in ("installation", "installation_repositories"):
+        result.update(_installation(db, payload))
+    elif event == "pull_request" and action in PR_ACTIONS:
+        result.update(_pull_request(db, payload))
+    elif event == "push":
+        result.update(_push(db, payload))
+    else:
+        result["reason"] = "event not used"
+    db.commit()
+    for analysis_id in result.pop("_enqueue_analysis", []):
+        enqueue_analysis(analysis_id)
+    if result.get("_enqueue_scan"):
+        enqueue_scan(result.pop("_enqueue_scan"))
+    return result
+
+
+def _installation(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    inst = (payload.get("installation") or {}).get("id")
+    action = payload.get("action")
+    removed = action in ("deleted", "suspend") or payload.get("repositories_removed")
+    names_added = [
+        r["full_name"]
+        for r in payload.get("repositories") or payload.get("repositories_added") or []
+    ]
+    names_removed = [r["full_name"] for r in payload.get("repositories_removed") or []]
+    if action in ("deleted", "suspend"):
+        names_removed += names_added
+        names_added = []
+    linked = []
+    for full in names_added:
+        repo = _repo(db, full)
+        if repo is not None:
+            repo.installation_id = inst
+            linked.append(repo.full_name)
+    for full in names_removed:
+        repo = _repo(db, full)
+        if repo is not None and (repo.installation_id == inst or removed):
+            repo.installation_id = None
+    return {"handled": True, "linked": linked}
+
+
+def _pull_request(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    pr = payload.get("pull_request") or {}
+    full = (payload.get("repository") or {}).get("full_name", "")
+    repo = _repo(db, full)
+    if repo is None:
+        return {"reason": "repository not connected to Aftermath"}
+    if not repo.latest_revision_id:
+        return {"reason": "repository not scanned yet"}
+    inst = (payload.get("installation") or {}).get("id")
+    if inst and not repo.installation_id:
+        repo.installation_id = inst
+    a = ChangeAnalysis(
+        repository_id=repo.id,
+        kind="pr",
+        pr_number=int(pr.get("number") or payload.get("number")),
+        title=pr.get("title"),
+        base_ref=(pr.get("base") or {}).get("ref"),
+        head_ref=(pr.get("head") or {}).get("ref"),
+    )
+    db.add(a)
+    db.flush()
+    db.add(
+        GitHubCheck(
+            analysis_id=a.id,
+            repository_id=repo.id,
+            pr_number=a.pr_number,
+            head_sha=(pr.get("head") or {}).get("sha") or "",
+            status="queued" if policy(repo).get("github_checks") else "skipped",
+        )
+    )
+    audit.record(
+        db,
+        "change.analysis.requested",
+        repo.full_name,
+        actor="github",
+        analysis_id=a.id,
+        pr=a.pr_number,
+    )
+    return {"handled": True, "analysis_id": a.id, "_enqueue_analysis": [a.id]}
+
+
+def _push(db: Session, payload: dict[str, Any]) -> dict[str, Any]:
+    repo = _repo(db, (payload.get("repository") or {}).get("full_name", ""))
+    if repo is None:
+        return {"reason": "repository not connected to Aftermath"}
+    branch = (payload.get("ref") or "").removeprefix("refs/heads/")
+    if branch != (repo.default_branch or (payload.get("repository") or {}).get("default_branch")):
+        return {"reason": "not the default branch"}
+    from aftermath.db.models import AnalysisRun
+
+    if db.scalar(
+        select(AnalysisRun.id).where(
+            AnalysisRun.repository_id == repo.id, AnalysisRun.status.in_(("queued", "running"))
+        )
+    ):
+        return {"reason": "a scan is already running"}
+    run = AnalysisRun(repository_id=repo.id, kind="scan", message="Queued after a push")
+    db.add(run)
+    db.flush()
+    audit.record(db, "repo.scan.requested", repo.full_name, actor="github", branch=branch)
+    return {"handled": True, "run_id": run.id, "_enqueue_scan": run.id}
+
+
+# ── review comment drafts ───────────────────────────────────────────────────────────────────
+
+
+class DraftOut(BaseModel):
+    model_config = {"from_attributes": True}
+    id: int
+    investigation_id: int
+    finding_id: int | None
+    path: str
+    line: int
+    body: str
+    status: str
+    url: str | None
+    error: str | None
+
+
+class DraftEdit(BaseModel):
+    body: str = Field(..., min_length=1, max_length=20_000)
+
+
+def _drafts(db: Session, inv_id: int) -> list[DraftOut]:
+    rows = db.scalars(
+        select(ReviewDraft)
+        .where(ReviewDraft.investigation_id == inv_id)
+        .order_by(ReviewDraft.path, ReviewDraft.line)
+    ).all()
+    return [DraftOut.model_validate(d) for d in rows]
+
+
+@router.get("/api/investigations/{inv_id}/review-drafts", response_model=list[DraftOut])
+def list_drafts(inv_id: int, db: Session = Depends(get_db)) -> list[DraftOut]:
+    if db.get(Investigation, inv_id) is None:
+        raise HTTPException(status_code=404, detail="Investigation not found")
+    return _drafts(db, inv_id)
+
+
+@router.post("/api/investigations/{inv_id}/review-drafts", response_model=list[DraftOut])
+def make_drafts(inv_id: int, db: Session = Depends(get_db)) -> list[DraftOut]:
+    """Draft line comments from the findings. Drafting writes nothing to GitHub."""
+    try:
+        drafts.build_drafts(inv_id)
+    except drafts.DraftError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    db.expire_all()
+    return _drafts(db, inv_id)
+
+
+@router.patch("/api/review-drafts/{draft_id}", response_model=DraftOut)
+def edit_draft(draft_id: int, body: DraftEdit, db: Session = Depends(get_db)) -> DraftOut:
+    d = db.get(ReviewDraft, draft_id)
+    if d is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    if d.status == "posted":
+        raise HTTPException(status_code=409, detail="Posted comments are edited on GitHub")
+    d.body = body.body
+    db.commit()
+    return DraftOut.model_validate(d)
+
+
+@router.post("/api/review-drafts/{draft_id}/post", response_model=DraftOut)
+def approve_and_post(draft_id: int, db: Session = Depends(get_db)) -> DraftOut:
+    """A person approves this one comment; it is posted to the pull request now."""
+    audit.record(db, "github.review_comment.approved", None, actor=ACTOR, draft_id=draft_id)
+    db.commit()
+    try:
+        d = drafts.post_draft(draft_id)
+    except drafts.DraftError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+    return DraftOut.model_validate(d)
+
+
+@router.delete("/api/review-drafts/{draft_id}", status_code=204)
+def discard_draft(draft_id: int, db: Session = Depends(get_db)) -> None:
+    d = db.get(ReviewDraft, draft_id)
+    if d is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    if d.status == "posted":
+        raise HTTPException(status_code=409, detail="Posted comments are deleted on GitHub")
+    db.delete(d)
+    db.commit()

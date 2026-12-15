@@ -23,6 +23,15 @@ class Settings(BaseSettings):
 
     # Git / GitHub
     github_token: str | None = Field(default=None, repr=False)
+    # GitHub App (Phase 5): pull request webhooks, check runs, approved review comments.
+    github_app_id: str | None = None
+    github_app_private_key: str | None = Field(
+        default=None, repr=False
+    )  # PEM; escaped newlines are fine
+    github_webhook_secret: str | None = Field(default=None, repr=False)
+    github_api_url: str = "https://api.github.com"
+    # Where people open Aftermath, for links from GitHub (check run "Details").
+    public_url: str = "http://localhost:3000"
     allowed_git_hosts: list[str] = ["github.com"]
     allow_local_repos: bool = False  # permits file:// URLs; dev and tests only
     clone_depth: int = 200

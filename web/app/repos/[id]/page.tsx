@@ -1,5 +1,6 @@
 "use client";
 
+import { GitHubPolicyCard } from "@/components/github/GitHubPolicyCard";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { FolderGit2, GitBranch, RefreshCw, Trash2, Waypoints } from "lucide-react";
 import Link from "next/link";
@@ -185,6 +186,7 @@ export default function RepoPage() {
                 ))}
               </ul>
             </Card>
+            <GitHubPolicyCard repoId={id} />
             <Card title="Recent commits">
               <ul className="space-y-3">
                 {(commits.data ?? []).map((c) => (

@@ -261,6 +261,15 @@ def pulls(repo_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
         return {"available": False, "pulls": []}
     if r.status_code != 200:
         return {"available": False, "pulls": []}
+    # Aftermath's latest analysis of each pull request, for status chips.
+    latest: dict[int, AnalysisBrief] = {}
+    for a in db.scalars(
+        select(ChangeAnalysis)
+        .where(ChangeAnalysis.repository_id == repo.id, ChangeAnalysis.kind == "pr")
+        .order_by(ChangeAnalysis.id.desc())
+        .limit(500)
+    ):
+        latest.setdefault(a.pr_number, _brief(a))
     return {
         "available": True,
         "pulls": [
@@ -272,6 +281,9 @@ def pulls(repo_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
                 "base": p["base"]["ref"],
                 "updated_at": p["updated_at"],
                 "draft": p.get("draft", False),
+                "analysis": latest[p["number"]].model_dump(mode="json")
+                if p["number"] in latest
+                else None,
             }
             for p in r.json()
         ],
