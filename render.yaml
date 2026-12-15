@@ -1,0 +1,55 @@
+# Render Blueprint: free-tier deployment of Aftermath (API, web app, Postgres).
+# Render dashboard → New → Blueprint → this repository. Values marked sync: false are asked for.
+#
+# Free-tier limits worth knowing:
+# - Services sleep after 15 minutes idle; the first request then takes about a minute.
+# - The disk is wiped on every restart. Clones are fetched again on demand.
+# - Free Postgres expires after 30 days unless upgraded.
+# - No background worker and no Docker: jobs run inside the API, and generated tests can't run.
+services:
+  - type: web
+    name: aftermath-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    healthCheckPath: /api/health
+    envVars:
+      - key: AFTERMATH_DATABASE_URL
+        fromDatabase: { name: aftermath-db, property: connectionString }
+      - key: AFTERMATH_JOB_BACKEND
+        value: inline
+      - key: AFTERMATH_SANDBOX
+        value: disabled
+      - key: AFTERMATH_LOG_FORMAT
+        value: json
+      - key: AFTERMATH_SECRET_KEY
+        generateValue: true
+      - key: AFTERMATH_AUTH_PASSWORD # sign-in is required: the API spends your AI credit
+        sync: false
+      - key: AFTERMATH_PUBLIC_URL # the web app's URL, e.g. https://aftermath-web.onrender.com
+        sync: false
+      - key: AFTERMATH_AI_PROVIDER
+        value: openrouter
+      - key: AFTERMATH_AI_MODEL
+        sync: false
+      - key: AFTERMATH_OPENROUTER_API_KEY
+        sync: false
+      - key: AFTERMATH_MAX_INVESTIGATIONS_PER_DAY
+        value: "10"
+
+  - type: web
+    name: aftermath-web
+    runtime: docker
+    plan: free
+    dockerfilePath: ./web/Dockerfile
+    dockerContext: ./web
+    envVars:
+      - key: API_URL # the API's URL, e.g. https://aftermath-api.onrender.com (used at build time)
+        sync: false
+
+databases:
+  - name: aftermath-db
+    plan: free
+    databaseName: aftermath
+    user: aftermath

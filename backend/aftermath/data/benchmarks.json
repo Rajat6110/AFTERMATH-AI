@@ -1,0 +1,93 @@
+{
+  "measured": {
+    "python_analyzer": {
+      "calls": {
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "imports": {
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "python_impact": {
+      "precision": 0.969,
+      "recall": 1.0,
+      "scenarios": 9
+    },
+    "typescript_analyzer": {
+      "calls": {
+        "precision": 1.0,
+        "recall": 1.0
+      },
+      "imports": {
+        "precision": 1.0,
+        "recall": 1.0
+      }
+    },
+    "typescript_impact": {
+      "precision": 1.0,
+      "recall": 0.923,
+      "scenarios": 6
+    }
+  },
+  "measured_at": "2026-12-15",
+  "recorded": [
+    {
+      "id": "mutation_recall",
+      "title": "Mutation recall on Aftermath's own backend",
+      "value": "97.3%",
+      "detail": "40 functions broken one at a time (seed 2026, held out). 73 of the 75 test files that failed were recommended.",
+      "target": "≥ 85%",
+      "met": true
+    },
+    {
+      "id": "django_analysis",
+      "title": "Change analysis on Django (2,944 files)",
+      "value": "5.4 s",
+      "detail": "59-file diff, 47 Python files. A 100-Python-file diff takes 7.6 s.",
+      "target": "< 20 s",
+      "met": true
+    },
+    {
+      "id": "django_graph",
+      "title": "Graph rendering on Django",
+      "value": "60 fps",
+      "detail": "2,944 files and 12,550 edges; about 3.5 s to lay out. Headless Chromium, software WebGL.",
+      "target": "≥ 30 fps",
+      "met": true
+    },
+    {
+      "id": "ts_repos",
+      "title": "TypeScript repositories",
+      "value": "0 failed files",
+      "detail": "zustand: 52 files, 83 dependencies. zod: 527 files, 1,461 dependencies, 4,889 symbols. 5 and 4 files partly parsed. Commit analyses under 1 s.",
+      "target": "no failed files",
+      "met": true
+    },
+    {
+      "id": "ai_grounding",
+      "title": "Grounding of AI findings",
+      "value": "39 of 39",
+      "detail": "References verified in 2 real investigations (OpenRouter, nvidia/nemotron-3-ultra-550b-a55b:free). 0 claims removed, 0 findings outside the labels.",
+      "target": "all references verified",
+      "met": true
+    },
+    {
+      "id": "ai_duration",
+      "title": "Investigation time",
+      "value": "207–230 s",
+      "detail": "The same 2 investigations, on a free model with queueing.",
+      "target": "< 180 s",
+      "met": false
+    },
+    {
+      "id": "ai_tests",
+      "title": "Generated tests green on base",
+      "value": "2 of 4",
+      "detail": "Both green tests passed vacuously and none caught the change. The test-writing prompt was fixed afterwards; the fix is not re-measured.",
+      "target": "≥ 60%, some catching the change",
+      "met": false
+    }
+  ]
+}

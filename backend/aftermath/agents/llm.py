@@ -24,6 +24,7 @@ from pydantic import BaseModel, ValidationError
 from aftermath.agents.schemas import strict_schema
 from aftermath.agents.tools import Toolbox, tool_params
 from aftermath.config import Settings
+from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
 
@@ -163,7 +164,14 @@ class Runner:
                 "effort": spec.effort,
             }
             try:
-                resp = self.backend.complete(request)
+                with span(
+                    "llm.request",
+                    agent=spec.name,
+                    provider=self.provider,
+                    model=self.model,
+                    turn=turn + 1,
+                ):
+                    resp = self.backend.complete(request)
             except AgentError:
                 raise
             except Exception as exc:  # SDK errors: auth, rate limit after retries, network
@@ -205,7 +213,8 @@ class Runner:
                     if self.budget_left <= 0:
                         text, is_error = "Budget spent: answer with what you have.", True
                     else:
-                        text, is_error = self.toolbox.run(name, args)
+                        with span("agent.tool", agent=spec.name, tool=name):
+                            text, is_error = self.toolbox.run(name, args)
                     calls += 1
                     self.emit(
                         "tool_call",

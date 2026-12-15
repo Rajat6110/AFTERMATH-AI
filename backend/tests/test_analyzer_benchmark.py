@@ -15,7 +15,7 @@ from sqlalchemy.orm import aliased
 from aftermath.db.models import DependencyEdge, File, Symbol
 from aftermath.db.session import session_scope
 from aftermath.jobs.queue import wait_for_inline_jobs
-from tests.conftest import _git
+from tests.conftest import _git, record_benchmark
 
 BENCH = Path(__file__).resolve().parents[2] / "benchmarks" / "python_shop"
 
@@ -85,6 +85,15 @@ def test_benchmark_precision_and_recall(scanned):
 
     calls = {(e[7], e[8], e[1]) for e in edges if e[0] == "calls" and e[8]}
     expected_calls = {tuple(x) for x in truth["calls"]}
+    record_benchmark(
+        "python_analyzer",
+        {
+            "imports": dict(
+                zip(("precision", "recall"), _score(imports, expected_imports), strict=True)
+            ),
+            "calls": dict(zip(("precision", "recall"), _score(calls, expected_calls), strict=True)),
+        },
+    )
     assert _score(calls, expected_calls) == (1.0, 1.0), (
         calls - expected_calls,
         expected_calls - calls,

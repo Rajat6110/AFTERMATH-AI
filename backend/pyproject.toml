@@ -1,6 +1,6 @@
 [project]
 name = "aftermath"
-version = "0.1.0"
+version = "0.5.0"
 description = "Aftermath — AI-powered codebase intelligence (backend)"
 requires-python = ">=3.12"
 dependencies = [
@@ -22,6 +22,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
+otel = ["opentelemetry-sdk>=1.25", "opentelemetry-exporter-otlp-proto-http>=1.25"]
 
 [build-system]
 requires = ["setuptools>=69"]
@@ -29,6 +30,9 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 include = ["aftermath*"]
+
+[tool.setuptools.package-data]
+aftermath = ["data/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

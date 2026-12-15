@@ -36,7 +36,8 @@ from aftermath.db.models import ChangeAnalysis, Revision, TestRecommendation
 from aftermath.db.session import session_scope
 from aftermath.ingest import git
 from aftermath.ingest.filters import is_secret_path
-from aftermath.ingest.scanner import repo_path
+from aftermath.ingest.scanner import ensure_clone
+from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
 
@@ -259,7 +260,7 @@ def run_test(test_id: int, settings: Settings | None = None) -> None:
         rev = s.get(Revision, a.revision_id) if a.revision_id else None
         base_sha = a.base_sha or (rev.commit_sha if rev else None)
         view = ChangeView(
-            repo_path(settings, a.repository_id), base_sha or "", a.head_sha, a.diff_text
+            ensure_clone(settings, a.repository_id), base_sha or "", a.head_sha, a.diff_text
         )
         code, test_path, repo_id = t.code, clean_path(t.test_path), a.repository_id
 
@@ -286,7 +287,8 @@ def run_test(test_id: int, settings: Settings | None = None) -> None:
                 if p.is_dir():
                     os.chmod(p, 0o755)
             logs.append(f"$ pytest {test_path}  # {side} side")
-            res = _run_side(settings, image, d, test_path, f"aftermath-test-{test_id}-{side}")
+            with span("sandbox.run", test_id=test_id, side=side):
+                res = _run_side(settings, image, d, test_path, f"aftermath-test-{test_id}-{side}")
             results[side] = res
             logs.append(res["output"])
         outcome = (results["base"]["outcome"], results["head"]["outcome"])

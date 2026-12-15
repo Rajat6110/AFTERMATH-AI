@@ -1,8 +1,35 @@
 "use client";
 
-import { Activity, Radio, ShieldCheck, ShieldAlert } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Activity, LogOut, Radio, ShieldAlert, ShieldCheck } from "lucide-react";
 import { Pill } from "@/components/ui/primitives";
+import { api } from "@/lib/api";
 import { useHealth } from "@/lib/hooks";
+
+function Account() {
+  const me = useQuery({
+    queryKey: ["me"],
+    queryFn: () => api.get<{ enabled: boolean; user: string | null }>("/api/auth/me"),
+    staleTime: 60_000,
+  });
+  if (!me.data?.enabled || !me.data.user) return null;
+  return (
+    <span className="ml-2 flex items-center gap-2 border-l border-line pl-3 text-[12.5px] text-muted">
+      {me.data.user.replace(/^github:/, "")}
+      <button
+        onClick={async () => {
+          await api.post("/api/auth/logout");
+          window.location.assign("/login");
+        }}
+        aria-label="Sign out"
+        title="Sign out"
+        className="text-faint hover:text-ink"
+      >
+        <LogOut size={14} />
+      </button>
+    </span>
+  );
+}
 
 export function TopBar() {
   const { data, isError, isLoading } = useHealth();
@@ -26,6 +53,7 @@ export function TopBar() {
         >
           {nominal ? "system nominal" : isLoading ? "checking" : "api unreachable"}
         </Pill>
+        <Account />
       </div>
     </header>
   );

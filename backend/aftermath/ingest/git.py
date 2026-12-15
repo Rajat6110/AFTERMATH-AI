@@ -167,6 +167,25 @@ def log(
     return commits
 
 
+def file_history(
+    repo: Path, rev: str = "HEAD", limit: int = 500
+) -> list[tuple[int, str, list[str]]]:
+    """(author time, author, changed paths) for the most recent commits, newest first."""
+    out = run_git(
+        ["log", f"-n{int(limit)}", "--no-merges", "--format=%x1e%at%x1f%an", "--name-only", rev],
+        cwd=repo,
+    )
+    history = []
+    for rec in out.split("\x1e"):
+        rec = rec.strip("\n")
+        if not rec:
+            continue
+        head, _, names = rec.partition("\n")
+        at, _, author = head.partition("\x1f")
+        history.append((int(at), author, [n for n in names.splitlines() if n.strip()]))
+    return history
+
+
 def read_blob(repo: Path, sha: str, max_bytes: int | None = None) -> bytes:
     proc = subprocess.run(
         ["git", *SAFE_CONFIG, "cat-file", "blob", sha],

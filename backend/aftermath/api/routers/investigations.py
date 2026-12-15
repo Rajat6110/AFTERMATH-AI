@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -48,7 +48,7 @@ from aftermath.db.models import (
     TestRecommendation,
 )
 from aftermath.db.session import get_db, session_scope
-from aftermath.ingest.scanner import repo_path
+from aftermath.ingest.scanner import ensure_clone
 from aftermath.jobs.queue import enqueue_investigation, enqueue_test_run
 from aftermath.sandbox.runner import docker_available
 
@@ -195,6 +195,17 @@ def create_investigation(
     if a.status != "done":
         raise HTTPException(status_code=409, detail="The change analysis has not finished yet")
     body = body or InvestigationCreate()
+    cap = get_settings().max_investigations_per_day
+    since = datetime.now(UTC) - timedelta(days=1)
+    today = db.scalar(
+        select(func.count()).select_from(Investigation).where(Investigation.created_at >= since)
+    )
+    if cap and today >= cap:
+        raise HTTPException(
+            status_code=429,
+            detail=f"The daily limit of {cap} investigations is reached "
+            "(AFTERMATH_MAX_INVESTIGATIONS_PER_DAY); it protects the AI provider's budget.",
+        )
     try:
         provider, model = resolve(get_settings(), body.provider, body.model)
     except ProviderError as exc:
@@ -465,7 +476,7 @@ def side_source(
     base = a.base_sha or (rev.commit_sha if rev else None)
     if not base:
         raise HTTPException(status_code=409, detail="The analysis has no base revision")
-    view = ChangeView(repo_path(get_settings(), a.repository_id), base, a.head_sha, a.diff_text)
+    view = ChangeView(ensure_clone(get_settings(), a.repository_id), base, a.head_sha, a.diff_text)
     try:
         text = view.read(path, side)
     except ViewError as exc:

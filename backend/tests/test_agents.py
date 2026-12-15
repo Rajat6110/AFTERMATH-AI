@@ -337,6 +337,16 @@ def test_investigation_end_to_end(client, shop, fake):  # noqa: F811
         "rejected_rate": 1.0,
     }
     assert {a["name"]: a["runs"] for a in stats["agents"]}["review"] == 1
+
+    # The metrics page counts the same work.
+    m = client.get("/api/metrics").json()
+    assert m["scans"]["by_status"] == {"done": 1} and m["scans"]["failure_rate"] == 0
+    assert m["analyses"]["total"] == 1 and m["analyses"]["median_ms"] is not None
+    assert m["investigations"]["by_status"] == {"done": 1}
+    assert m["investigations"]["median_ms"] is not None and m["investigations"]["tokens"] > 0
+    assert m["human_review"] == {"reviewed": 1, "confirmed": 0, "rejected": 1, "mistake_rate": 1.0}
+    assert m["benchmarks"]["measured"]["python_impact"]["recall"] >= 0.85
+    assert {b["id"] for b in m["benchmarks"]["recorded"]} >= {"mutation_recall", "ai_tests"}
     listed = client.get("/api/investigations").json()
     assert listed[0]["headline"] and listed[0]["findings_count"] == 1
 

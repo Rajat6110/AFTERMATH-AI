@@ -16,6 +16,8 @@ _TMP = Path(tempfile.mkdtemp(prefix="aftermath-test-"))
 os.environ["AFTERMATH_DATA_DIR"] = str(_TMP / "data")
 os.environ["AFTERMATH_ALLOW_LOCAL_REPOS"] = "true"
 os.environ["AFTERMATH_JOB_BACKEND"] = "inline"
+os.environ["AFTERMATH_RATE_LIMIT_PER_MINUTE"] = "0"  # test_auth turns limits on itself
+os.environ["AFTERMATH_MAX_INVESTIGATIONS_PER_DAY"] = "0"
 os.environ["AFTERMATH_DATABASE_URL"] = os.environ.get(
     "AFTERMATH_TEST_DATABASE_URL", f"sqlite:///{_TMP / 'test.db'}"
 )
@@ -96,3 +98,16 @@ def sample_repo(tmp_path: Path) -> Path:
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "Add config and assets")
     return root
+
+
+def record_benchmark(name: str, data: dict) -> None:
+    """Add a benchmark result to the file named by AFTERMATH_BENCHMARK_OUT (if set)."""
+    out = os.environ.get("AFTERMATH_BENCHMARK_OUT")
+    if not out:
+        return
+    import json
+
+    path = Path(out)
+    results = json.loads(path.read_text()) if path.exists() else {}
+    results[name] = data
+    path.write_text(json.dumps(results, indent=2, sort_keys=True))

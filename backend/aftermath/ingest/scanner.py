@@ -7,6 +7,7 @@ endpoint, the dashboard) can follow along without a message bus.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
@@ -30,6 +31,40 @@ log = logging.getLogger(__name__)
 
 def repo_path(settings: Settings, repository_id: int) -> Path:
     return settings.repos_dir / f"{repository_id}.git"
+
+
+_clone_locks: dict[int, threading.Lock] = {}
+_clone_locks_guard = threading.Lock()
+
+
+def ensure_clone(settings: Settings, repository_id: int) -> Path:
+    """The repository's clone, cloned again if it is missing.
+
+    Hosts with an ephemeral disk lose clones on every restart; the database keeps the URL.
+    """
+    dest = repo_path(settings, repository_id)
+    if (dest / "HEAD").exists():
+        return dest
+    with _clone_locks_guard:
+        lock = _clone_locks.setdefault(repository_id, threading.Lock())
+    with lock:
+        if (dest / "HEAD").exists():
+            return dest
+        with session_scope() as s:
+            repo = s.get(Repository, repository_id)
+            if repo is None:
+                return dest
+            url, branch = repo.url, repo.default_branch
+        log.info("clone of repository %s is missing; cloning it again", repository_id)
+        git.clone_or_update(
+            url,
+            dest,
+            branch,
+            settings.github_token,
+            settings.clone_depth,
+            settings.clone_timeout_seconds,
+        )
+    return dest
 
 
 class Progress:

@@ -11,6 +11,7 @@ import { BlastADiff } from "@/components/changes/BlastADiff";
 import { analysisTitle, RiskChip } from "@/components/changes/meta";
 import { GRAPH_COLORS } from "@/components/explorer/colors";
 import type { BlastOverlay } from "@/components/explorer/GraphCanvas";
+import { DependencyMatrix } from "@/components/explorer/DependencyMatrix";
 import { FileInspector, NothingSelected, type OpenCode, SymbolInspector } from "@/components/explorer/Inspector";
 import { FilePreview } from "@/components/repos/FilePreview";
 import { Button, Card, EmptyState, PageHeader, Spinner, StatRow } from "@/components/ui/primitives";
@@ -102,6 +103,8 @@ function Explorer() {
   const repo: Repo | undefined = ready.find((r) => r.id === repoId);
   const level: GraphLevel = params.get("level") === "symbol" ? "symbol" : "file";
   const selected = params.get("node");
+  const matrixView = params.get("view") === "matrix";
+  const folder = params.get("folder");
   const analysisId = Number(params.get("analysis")) || 0;
   const analysis = useAnalysis(analysisId);
   const overlayReady = analysis.data?.status === "done" && analysis.data.repository_id === repoId;
@@ -127,11 +130,12 @@ function Explorer() {
 
   const revId = repo?.latest_revision?.id;
   const graph = useQuery({
-    queryKey: ["graph", repoId, revId, level, limit, includeTests, overlayReady ? analysisId : 0],
+    queryKey: ["graph", repoId, revId, level, limit, includeTests, overlayReady ? analysisId : 0, folder],
     queryFn: () =>
       api.get<GraphView>(
         `/api/repos/${repoId}/graph?level=${level}&max=${limit}&include_tests=${includeTests}` +
-          (overlayReady && level === "file" ? `&analysis=${analysisId}` : ""),
+          (overlayReady && level === "file" ? `&analysis=${analysisId}` : "") +
+          (folder ? `&folder=${encodeURIComponent(folder)}` : ""),
       ),
     // With an analysis in the URL, wait for it so the graph is fetched once, with its cone.
     enabled: !!revId && (!analysisId || !analysis.isLoading),
@@ -250,20 +254,29 @@ function Explorer() {
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="flex rounded-lg border border-line-strong bg-panel-2 p-0.5" role="tablist" aria-label="Graph level">
-          {(["file", "symbol"] as const).map((l) => (
-            <button
-              key={l}
-              role="tab"
-              aria-selected={level === l}
-              onClick={() => setParams({ level: l === "file" ? null : l, node: null })}
-              className={clsx(
-                "h-7 rounded-md px-3 text-[13px] font-medium",
-                level === l ? "bg-accent text-bg" : "text-muted hover:text-ink",
-              )}
-            >
-              {l === "file" ? "Files" : "Symbols"}
-            </button>
-          ))}
+          {(["file", "symbol", "matrix"] as const).map((l) => {
+            const active = l === "matrix" ? matrixView : !matrixView && level === l;
+            return (
+              <button
+                key={l}
+                role="tab"
+                aria-selected={active}
+                onClick={() =>
+                  setParams(
+                    l === "matrix"
+                      ? { view: "matrix", node: null }
+                      : { view: null, level: l === "file" ? null : l, node: null },
+                  )
+                }
+                className={clsx(
+                  "h-7 rounded-md px-3 text-[13px] font-medium",
+                  active ? "bg-accent text-bg" : "text-muted hover:text-ink",
+                )}
+              >
+                {l === "file" ? "Files" : l === "symbol" ? "Symbols" : "Matrix"}
+              </button>
+            );
+          })}
         </div>
 
         <div className="relative min-w-[260px] flex-1 md:max-w-md">
@@ -339,6 +352,14 @@ function Explorer() {
             </option>
           ))}
         </select>
+        {folder && (
+          <span className="flex h-9 items-center gap-2 rounded-lg border border-accent/40 bg-accent/10 px-3 font-mono text-[12.5px] text-accent">
+            {folder}/
+            <button onClick={() => setParams({ folder: null })} aria-label="Show every folder" className="text-accent/70 hover:text-ink">
+              <X size={13} />
+            </button>
+          </span>
+        )}
         {stats && (
           <span className="ml-auto text-[12px] text-muted" data-testid="shown-count">
             Showing {stats.shown.toLocaleString()} of {stats.total.toLocaleString()} {level === "file" ? "files" : "symbols"}
@@ -408,11 +429,42 @@ function Explorer() {
               {hot.data?.length === 0 && <li className="text-[13px] text-faint">No file is imported by another.</li>}
             </ul>
           </Card>
+          {(cycles.data?.length ?? 0) > 0 && (
+            <Card title="Import cycles" subtitle="Files that load each other" bodyClassName="pt-2">
+              <ol className="space-y-2" data-testid="cycle-list">
+                {cycles.data!.slice(0, 20).map((cycle, i) => (
+                  <li key={cycle.join("|")}>
+                    <button
+                      onClick={() => {
+                        setShowCycles(true);
+                        if (matrixView || level !== "file") setParams({ view: null, level: null, node: cycle[0] });
+                        else select(cycle[0], true);
+                      }}
+                      className="w-full rounded-md px-1.5 py-1 text-left hover:bg-panel-2"
+                    >
+                      <span className="flex items-baseline gap-2 text-[11.5px] text-warn">
+                        <Repeat2 size={12} className="shrink-0 translate-y-[2px]" />
+                        Cycle {i + 1} · {cycle.length} files
+                      </span>
+                      <span className="mt-0.5 block font-mono text-[11.5px] leading-snug break-all text-muted">
+                        {cycle.map((p) => p.split("/").pop()).join(" → ")} → {cycle[0].split("/").pop()}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </Card>
+          )}
         </div>
 
         {/* Centre: the graph */}
         <section className="relative min-h-[520px] overflow-hidden rounded-xl border border-line bg-bg">
-          {graph.isError ? (
+          {matrixView ? (
+            <DependencyMatrix
+              repoId={repoId}
+              onPickFolder={(f) => setParams({ view: null, level: null, node: null, folder: f })}
+            />
+          ) : graph.isError ? (
             <div className="grid h-full place-items-center p-6 text-sm text-seed">Could not load the graph.</div>
           ) : !view ? (
             <div className="grid h-full place-items-center text-[13px] text-muted">Loading graph…</div>

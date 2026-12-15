@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import logging
 from typing import Any
 
 from arq import run_worker
@@ -41,7 +40,10 @@ class WorkerSettings:
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    from aftermath.telemetry import setup_logging, setup_tracing
+
+    setup_logging(get_settings().log_format)
+    setup_tracing(get_settings().otel_endpoint, "aftermath-worker")
     run_worker(WorkerSettings)  # type: ignore[arg-type]
 
 

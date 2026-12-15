@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -30,6 +30,21 @@ class Settings(BaseSettings):
     )  # PEM; escaped newlines are fine
     github_webhook_secret: str | None = Field(default=None, repr=False)
     github_api_url: str = "https://api.github.com"
+    # Sign-in (Phase 5). With neither a password nor GitHub OAuth, the API is open (local use).
+    auth_password: str | None = Field(default=None, repr=False)
+    secret_key: str | None = Field(default=None, repr=False)  # signs session cookies
+    github_oauth_client_id: str | None = None
+    github_oauth_client_secret: str | None = Field(default=None, repr=False)
+    allowed_github_users: str = ""  # comma-separated GitHub logins allowed to sign in
+    session_days: int = 7
+    rate_limit_per_minute: int = 60  # writes per user (or address) per minute
+    login_rate_limit: int = 10  # password attempts per address per minute
+    max_investigations_per_day: int = 25  # protects the AI provider's budget
+    # Proxies in front of the API that append to X-Forwarded-For (0: ignore the header).
+    trusted_proxy_hops: int = 0
+    # Observability: "text" or "json" logs; an OTLP/HTTP endpoint turns on traces.
+    log_format: str = "text"
+    otel_endpoint: str | None = None
     # Where people open Aftermath, for links from GitHub (check run "Details").
     public_url: str = "http://localhost:3000"
     allowed_git_hosts: list[str] = ["github.com"]
@@ -82,6 +97,15 @@ class Settings(BaseSettings):
 
     # HTTP
     cors_origins: list[str] = ["http://localhost:3000"]
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosts hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the driver named.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix) :]
+        return v
 
     @property
     def repos_dir(self) -> Path:

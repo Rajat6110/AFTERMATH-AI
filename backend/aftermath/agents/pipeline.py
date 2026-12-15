@@ -54,7 +54,8 @@ from aftermath.db.models import (
 )
 from aftermath.db.session import session_factory, session_scope
 from aftermath.graph.service import get_file_graph
-from aftermath.ingest.scanner import repo_path
+from aftermath.ingest.scanner import ensure_clone
+from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
 
@@ -309,7 +310,8 @@ def run_investigation(
         inv.status, inv.stage, inv.started_at = "running", "starting", _now()
         inv.budget_tokens = settings.investigation_token_budget
     try:
-        _run(investigation_id, settings, backend, emit, started)
+        with span("investigation.run", investigation_id=investigation_id):
+            _run(investigation_id, settings, backend, emit, started)
     except Exception as exc:  # noqa: BLE001 - every failure is reported on the investigation
         if not isinstance(exc, AgentError):
             log.exception("investigation %s failed", investigation_id)
@@ -344,7 +346,7 @@ def _run(
         change = _change_context(s, a)
         repo_ctx = _repo_context(s, repo, revision_id)
         base_sha = a.base_sha or rev.commit_sha
-        view = ChangeView(repo_path(settings, repo.id), base_sha, a.head_sha, a.diff_text)
+        view = ChangeView(ensure_clone(settings, repo.id), base_sha, a.head_sha, a.diff_text)
         cached = s.scalar(
             select(ArchitectureBrief).where(ArchitectureBrief.revision_id == revision_id)
         )
