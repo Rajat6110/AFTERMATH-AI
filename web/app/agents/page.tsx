@@ -65,7 +65,8 @@ export default function AgentsPage() {
           <aside className="space-y-4">
             <section className="rounded-xl border border-line bg-panel p-5">
               <h2 className="text-[15px] font-semibold text-ink">Configuration</h2>
-              <StatRow label="Model" value={d.model} />
+              <StatRow label="Default provider" value={d.provider ?? "none configured"} />
+              <StatRow label="Default model" value={d.model ?? "chosen per investigation"} />
               <StatRow label="Token budget per investigation" value={tokens(d.budget_tokens)} />
               <StatRow label="Finished investigations" value={d.investigations.done} />
               <StatRow label="Average time" value={seconds(d.investigations.avg_duration_ms)} />

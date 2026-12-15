@@ -334,7 +334,10 @@ class Investigation(Base):
     repository_id: Mapped[int] = mapped_column(ForeignKey("repository.id", ondelete="CASCADE"))
     status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|done|failed
     stage: Mapped[str] = mapped_column(String(32), default="queued")
-    model: Mapped[str] = mapped_column(String(64))
+    provider: Mapped[str] = mapped_column(
+        String(32), default="anthropic", server_default="anthropic"
+    )
+    model: Mapped[str] = mapped_column(String(200))
     error: Mapped[str | None] = mapped_column(Text)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)

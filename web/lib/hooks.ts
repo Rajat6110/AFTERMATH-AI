@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
 import type {
+  AiProviders,
   AiStatus,
   AnalysisBrief,
   AnalysisDetail,
@@ -110,5 +111,13 @@ export function useGeneratedTests(status?: string) {
     queryFn: () => api.get<GeneratedTest[]>(`/api/tests${status ? `?status=${status}` : ""}`),
     refetchInterval: (q) =>
       (q.state.data ?? []).some((t) => t.status === "approved" || t.status === "running") ? 1500 : 20_000,
+  });
+}
+
+export function useAiProviders() {
+  return useQuery({
+    queryKey: ["ai-providers"],
+    queryFn: () => api.get<AiProviders>("/api/ai/providers"),
+    staleTime: 60_000,
   });
 }

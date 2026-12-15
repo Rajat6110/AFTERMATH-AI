@@ -25,7 +25,8 @@ from typing import Any
 from sqlalchemy import func, select
 
 from aftermath.agents import prompts
-from aftermath.agents.llm import AgentError, AgentSpec, AnthropicBackend, Backend, Runner
+from aftermath.agents.llm import AgentError, AgentSpec, Backend, Runner
+from aftermath.agents.providers import ProviderError, make_backend, resolve
 from aftermath.agents.schemas import (
     ArchitectureBriefOut,
     AssessmentOut,
@@ -349,6 +350,7 @@ def _run(
         )
         cached_brief = cached.brief if cached else None
         full_name = repo.full_name
+        provider_id, model_id = inv.provider, inv.model
 
     agents: dict[str, dict[str, Any]] = {n: {"status": "pending"} for n in AGENTS}
 
@@ -381,9 +383,13 @@ def _run(
         )
         return
 
-    backend = backend or AnthropicBackend(settings)
+    try:
+        provider, model = resolve(settings, provider_id, model_id)
+        backend = backend or make_backend(provider, settings)
+    except ProviderError as exc:
+        raise AgentError(str(exc)) from exc
     toolbox = Toolbox(session_factory(), view, revision_id)
-    runner = Runner(backend, settings, toolbox, emit)
+    runner = Runner(backend, settings, toolbox, emit, model=model, provider=provider.id)
 
     def run(name: str, spec: AgentSpec, prompt: str):
         _stage(inv_id, name)
@@ -433,9 +439,7 @@ def _run(
             if not s.scalar(
                 select(ArchitectureBrief).where(ArchitectureBrief.revision_id == revision_id)
             ):
-                s.add(
-                    ArchitectureBrief(revision_id=revision_id, model=settings.ai_model, brief=brief)
-                )
+                s.add(ArchitectureBrief(revision_id=revision_id, model=model, brief=brief))
 
     # 2. Dependency mapping: only when the cone has links worth checking.
     to_check = [f for f in change["affected_files"] if f["depth"] == 1 or f["link"] == "inferred"][
@@ -556,6 +560,7 @@ def _run(
             "verdicts": verdicts,
             "brief": brief,
             "early_exit": False,
+            "cost_known": runner.usage.cost_known,
         },
         findings=final,
         tests=tests,

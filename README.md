@@ -11,7 +11,7 @@ on each other, and shows which parts of the codebase a change could affect. See
 | 1 · Foundation & repository ingestion | ✅ done |
 | 2 · Code intelligence & dependency explorer | ✅ done |
 | 3 · Change impact engine | ✅ done |
-| 4 · AI investigation & test assistance | ✅ built; measurements with Claude pending an API key |
+| 4 · AI investigation & test assistance | ✅ built; measurements with a real model pending an API key |
 | 5 · GitHub integration, more languages, production | planned |
 
 ## What works today
@@ -58,7 +58,7 @@ on each other, and shows which parts of the codebase a change could affect. See
     are listed but their contents are never stored or shown.
   - **Show on graph** overlays the cone on the explorer: changed files red, affected files orange,
     fading with distance. The explorer's *Blast a diff* card analyses a recent commit in one click.
-- **AI investigation** (`/investigations`; needs a Claude API key): *Investigate with AI* on a change
+- **AI investigation** (`/investigations`; needs one AI provider): *Investigate with AI* on a change
   analysis runs five agents in order.
   - **Repository analysis** writes an architecture brief, cached per revision.
   - **Dependency mapping** reads the code behind each direct or inferred link and confirms or
@@ -66,7 +66,16 @@ on each other, and shows which parts of the codebase a change could affect. See
   - **Impact assessment** reports concrete consequences of the change.
   - **Test generation** writes up to three pytest tests.
   - **Review** drops unsupported claims and writes the summary.
-  - Agents use Claude (`claude-opus-5-5`) through the official Anthropic SDK. They only have
+  - **Any of eleven providers**, chosen per investigation, with a model list loaded from the
+    provider:
+    - Anthropic (Claude, through its official SDK; default model `claude-opus-5-5`);
+    - OpenAI, Google Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral and Fireworks;
+    - local open-source models through Ollama;
+    - any OpenAI-compatible server or router (vLLM, LM Studio, LiteLLM, ...).
+
+    Models without enforced structured output get the schema in their instructions. Their answers
+    are parsed leniently, and they are asked again if an answer does not fit. Grounding is the same
+    for every model. Agents only have
     read-only tools: read lines on either side of the change, symbols, callers and callees,
     whole-word search, tests for a file, git log and blame, and fixtures. Repository text reaches
     them fenced as data.
@@ -139,9 +148,15 @@ All backend settings are environment variables prefixed `AFTERMATH_`:
 | `MAX_FILE_BYTES` | `1000000` | larger files are listed but not read |
 | `IMPACT_MAX_DEPTH` | `3` | how many files away the affected-files list reaches |
 | `IMPACT_TEST_DEPTH` | `8` | how many files away test selection reaches |
-| `ANTHROPIC_API_KEY` | — | Claude API key for AI investigation (`ANTHROPIC_API_KEY` without the prefix also works) |
+| `AI_PROVIDER` | `anthropic` | default provider when an investigation names none (the first configured one is used if this one is not) |
+| `AI_MODEL` | — | default model for `AI_PROVIDER` (Anthropic defaults to `claude-opus-5-5`; others need one) |
+| `ANTHROPIC_API_KEY` | — | Claude API key (`ANTHROPIC_API_KEY` without the prefix also works) |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | pinned, so an unrelated `ANTHROPIC_BASE_URL` never redirects the agents |
-| `AI_MODEL` | `claude-opus-5-5` | model for every agent |
+| `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `TOGETHER_API_KEY`, `DEEPSEEK_API_KEY`, `MISTRAL_API_KEY`, `FIREWORKS_API_KEY` | — | keys for those providers; each also reads the unprefixed name (and Gemini reads `GOOGLE_API_KEY`) |
+| `OLLAMA_BASE_URL` | — | e.g. `http://localhost:11434/v1`: local open-source models, no key |
+| `CUSTOM_BASE_URL`, `CUSTOM_API_KEY` | — | any OpenAI-compatible server or router |
+| `AI_MAX_OUTPUT_TOKENS` | per provider | output limit per request |
+| `AI_PRICE_INPUT`, `AI_PRICE_OUTPUT` | — | USD per million tokens, for providers that do not report cost (Claude prices are built in; OpenRouter reports its own) |
 | `INVESTIGATION_TOKEN_BUDGET` | `800000` | input + output tokens per investigation, all agents together |
 | `AGENT_MAX_TURNS` | `16` | model calls per agent |
 | `SANDBOX` | `docker` | `docker` or `disabled`: whether approved generated tests can run |

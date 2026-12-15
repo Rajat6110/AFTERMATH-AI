@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from aftermath.agents import pipeline
-from aftermath.agents.llm import BETAS
+from aftermath.agents.providers import ANTHROPIC_BETAS, BY_ID, AnthropicBackend
 from aftermath.agents.schemas import AssessmentOut, FindingOut, strict_schema
 from aftermath.agents.tools import check_ref
 from aftermath.agents.view import ChangeView, ViewError
@@ -93,7 +93,7 @@ class Scripted:
 
     @staticmethod
     def agent(req: dict) -> str:
-        text = req["system"][0]["text"]
+        text = req["system"]
         for key, name in (
             ("architecture brief", "repository_analysis"),
             ("check the links", "dependency_mapping"),
@@ -174,7 +174,7 @@ class Scripted:
 def fake(monkeypatch):
     backend = Scripted()
     monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
-    monkeypatch.setattr(pipeline, "AnthropicBackend", lambda settings: backend)
+    monkeypatch.setattr(pipeline, "make_backend", lambda provider, settings: backend)
     return backend
 
 
@@ -278,11 +278,16 @@ def test_investigation_end_to_end(client, shop, fake):  # noqa: F811
 
     # Requests follow the API contract for this model.
     req = fake.requests[0]
-    assert req["model"] == "claude-opus-5-5" and req["thinking"]["type"] == "adaptive"
-    assert req["fallbacks"] == "default" and req["betas"] == BETAS
-    assert req["output_config"]["format"]["type"] == "json_schema"
-    assert all(t["strict"] for t in req["tools"]) and "tool_choice" not in req
-    efforts = {Scripted.agent(r): r["output_config"]["effort"] for r in fake.requests}
+    assert req["model"] == "claude-opus-5-5" and inv["provider"] == "anthropic"
+    assert req["output_schema"]["type"] == "object" and req["tools"]
+    # The Anthropic translation of the same request follows the API contract for this model.
+    params = AnthropicBackend(BY_ID["anthropic"], get_settings()).params(req)
+    assert params["thinking"]["type"] == "adaptive" and params["fallbacks"] == "default"
+    assert params["betas"] == ANTHROPIC_BETAS
+    assert params["output_config"]["format"]["type"] == "json_schema"
+    assert params["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert all(t["strict"] for t in params["tools"]) and "tool_choice" not in params
+    efforts = {Scripted.agent(r): r["effort"] for r in fake.requests}
     assert efforts["impact_assessment"] == "high" and efforts["repository_analysis"] == "low"
     # The tool loop is append-only and tool output is fenced as repository data.
     second = next(
@@ -386,7 +391,9 @@ def test_api_guards(client, shop, monkeypatch):  # noqa: F811
     assert client.post("/api/analyses/9999/investigations").status_code == 404
     assert client.get("/api/investigations/9999").status_code == 404
     status = client.get("/api/ai/status").json()
-    assert status["configured"] is False and status["model"] == "claude-opus-5-5"
+    assert (
+        status["configured"] is False and status["provider"] is None and status["providers"] == []
+    )
 
 
 # ── the approval gate and the sandbox ─────────────────────────────────────────────────────

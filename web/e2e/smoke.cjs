@@ -246,6 +246,8 @@ function check(cond, msg) {
   await page.goto(`${BASE}/settings`);
   await page.getByText("Never read").waitFor();
   check(true, "settings page renders exclusion rules");
+  const providerRows = await page.locator('[data-testid="ai-providers"] tbody tr').count();
+  check(providerRows === 11, `settings lists the ${providerRows} supported AI providers`);
 
   // The 422 is the deliberate invalid-URL request above.
   const real = errors.filter((e) => !e.includes("favicon") && !e.includes("status of 422"));

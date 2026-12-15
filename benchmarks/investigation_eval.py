@@ -15,6 +15,10 @@ Reports per scenario and in total:
     AFTERMATH_ANTHROPIC_API_KEY=... backend/.venv/bin/python benchmarks/investigation_eval.py \\
         --run-tests --out investigation-eval.json
 
+    # Any configured provider and model, e.g. through OpenRouter:
+    AFTERMATH_OPENROUTER_API_KEY=... backend/.venv/bin/python benchmarks/investigation_eval.py \\
+        --provider openrouter --model <model id> --run-tests
+
 --scripted uses the deterministic test agents from backend/tests instead of Claude (free; checks
 that this script works, its numbers mean nothing). Spends real money without it.
 """
@@ -74,6 +78,8 @@ def main() -> int:
     ap.add_argument("--run-tests", action="store_true", help="approve and run generated tests")
     ap.add_argument("--scripted", action="store_true", help="use the test agents, not Claude")
     ap.add_argument("--out", type=Path, help="write the full results as JSON")
+    ap.add_argument("--provider", help="provider id (default: the server's default)")
+    ap.add_argument("--model", help="model id for that provider")
     args = ap.parse_args()
 
     if args.scripted:
@@ -82,7 +88,7 @@ def main() -> int:
 
         os.environ.setdefault("ANTHROPIC_API_KEY", "scripted")
         backend = Scripted()
-        pipeline.AnthropicBackend = lambda settings: backend  # type: ignore[assignment]
+        pipeline.make_backend = lambda provider, settings: backend  # type: ignore[assignment]
 
     get_settings.cache_clear()
     Base.metadata.create_all(db_session.configure(get_settings().database_url))
@@ -109,7 +115,8 @@ def main() -> int:
             wait_for_inline_jobs()
             aid = r.json()["id"]
             t0 = time.monotonic()
-            r = client.post(f"/api/analyses/{aid}/investigations")
+            choice = {k: v for k, v in (("provider", args.provider), ("model", args.model)) if v}
+            r = client.post(f"/api/analyses/{aid}/investigations", json=choice or None)
             if r.status_code != 202:
                 print(f"cannot start: {r.json()}")
                 return 1

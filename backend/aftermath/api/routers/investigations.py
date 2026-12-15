@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from collections import defaultdict
 from datetime import UTC, datetime
 from typing import Any
@@ -15,12 +14,23 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from aftermath.agents.prompts import DESCRIPTIONS, SPECS
+from aftermath.agents.providers import (
+    BY_ID,
+    PROVIDERS,
+    ProviderError,
+    default_provider,
+    is_configured,
+    list_models,
+    provider_base,
+    resolve,
+)
 from aftermath.agents.view import ChangeView, ViewError
 from aftermath.api.deps import ACTOR
 from aftermath.api.schemas import (
     AnalysisBrief,
     GeneratedTestOut,
     InvestigationBrief,
+    InvestigationCreate,
     InvestigationDetail,
     InvestigationEventOut,
     InvestigationFindingOut,
@@ -52,8 +62,16 @@ def _now() -> datetime:
 
 
 def ai_configured() -> bool:
+    return default_provider(get_settings()) is not None
+
+
+def _default() -> dict[str, Any]:
     s = get_settings()
-    return bool(s.anthropic_api_key or os.environ.get("ANTHROPIC_API_KEY"))
+    p = default_provider(s)
+    if p is None:
+        return {"provider": None, "model": None}
+    model = (s.ai_model if s.ai_provider == p.id else None) or p.default_model
+    return {"provider": p.id, "model": model}
 
 
 def _names(db: Session, analysis_ids: set[int]) -> dict[int, tuple[str | None, str | None]]:
@@ -106,12 +124,58 @@ def _test_out(t: TestRecommendation, names: dict) -> GeneratedTestOut:
 @router.get("/api/ai/status")
 def ai_status() -> dict[str, Any]:
     s = get_settings()
+    d = _default()
     return {
-        "configured": ai_configured(),
-        "model": s.ai_model,
+        "configured": d["provider"] is not None,
+        "provider": d["provider"],
+        "model": d["model"],
+        "providers": [p.id for p in PROVIDERS if is_configured(p, s)],
         "budget_tokens": s.investigation_token_budget,
         "sandbox": {"mode": s.sandbox, "available": s.sandbox == "docker" and docker_available()},
     }
+
+
+@router.get("/api/ai/providers")
+def ai_providers() -> dict[str, Any]:
+    """Every supported provider and whether this server has it configured (never the key)."""
+    s = get_settings()
+    out = []
+    for p in PROVIDERS:
+        key_var = f"AFTERMATH_{p.key_setting.upper()}" if p.key_setting else None
+        base_var = (
+            f"AFTERMATH_{p.base_setting.upper()}"
+            if p.base_setting and p.id != "anthropic"
+            else None
+        )
+        out.append(
+            {
+                "id": p.id,
+                "label": p.label,
+                "configured": is_configured(p, s),
+                "default_model": (s.ai_model if s.ai_provider == p.id else None) or p.default_model,
+                "base_url": provider_base(p, s),
+                "key_variable": key_var,
+                "also_reads": list(p.key_env),
+                "base_variable": base_var,
+                "structured_output": p.structured == "json_schema",
+                "note": p.note,
+            }
+        )
+    return {**_default(), "providers": out}
+
+
+@router.get("/api/ai/providers/{provider_id}/models")
+def ai_provider_models(provider_id: str) -> dict[str, Any]:
+    s = get_settings()
+    p = BY_ID.get(provider_id)
+    if p is None:
+        raise HTTPException(status_code=404, detail="Unknown provider")
+    if not is_configured(p, s):
+        raise HTTPException(status_code=409, detail=f"{p.label} is not configured")
+    try:
+        return {"provider": p.id, "models": list_models(p, s)}
+    except Exception as exc:  # noqa: BLE001 - a provider that cannot list models is not fatal
+        return {"provider": p.id, "models": [], "error": str(exc)[:300]}
 
 
 # ── investigations ──────────────────────────────────────────────────────────────────────────
@@ -122,18 +186,20 @@ def ai_status() -> dict[str, Any]:
     response_model=InvestigationBrief,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def create_investigation(analysis_id: int, db: Session = Depends(get_db)) -> InvestigationBrief:
+def create_investigation(
+    analysis_id: int, body: InvestigationCreate | None = None, db: Session = Depends(get_db)
+) -> InvestigationBrief:
     a = db.get(ChangeAnalysis, analysis_id)
     if a is None:
         raise HTTPException(status_code=404, detail="Analysis not found")
     if a.status != "done":
         raise HTTPException(status_code=409, detail="The change analysis has not finished yet")
-    if not ai_configured():
-        raise HTTPException(
-            status_code=503,
-            detail="AI investigation needs an Anthropic API key: set AFTERMATH_ANTHROPIC_API_KEY "
-            "on the API and the worker.",
-        )
+    body = body or InvestigationCreate()
+    try:
+        provider, model = resolve(get_settings(), body.provider, body.model)
+    except ProviderError as exc:
+        code = 422 if body.provider or body.model else 503
+        raise HTTPException(status_code=code, detail=str(exc)) from exc
     running = db.scalar(
         select(Investigation.id).where(
             Investigation.analysis_id == a.id, Investigation.status.in_(ACTIVE)
@@ -144,7 +210,8 @@ def create_investigation(analysis_id: int, db: Session = Depends(get_db)) -> Inv
     inv = Investigation(
         analysis_id=a.id,
         repository_id=a.repository_id,
-        model=get_settings().ai_model,
+        provider=provider.id,
+        model=model,
         budget_tokens=get_settings().investigation_token_budget,
     )
     db.add(inv)
@@ -533,7 +600,7 @@ def agents(db: Session = Depends(get_db)) -> dict[str, Any]:
             }
         )
     return {
-        "model": s.ai_model,
+        **_default(),
         "configured": ai_configured(),
         "budget_tokens": s.investigation_token_budget,
         "agents": out,

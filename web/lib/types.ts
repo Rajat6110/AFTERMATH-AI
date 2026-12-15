@@ -485,6 +485,7 @@ export interface InvestigationReport {
   rejected_claims?: RejectedClaim[];
   evidence?: { refs: number; verified: number };
   early_exit?: boolean;
+  cost_known?: boolean;
   brief?: { summary: string; key_modules: { path: string; role: string }[]; conventions: string[] };
 }
 
@@ -549,6 +550,7 @@ export interface InvestigationBrief {
   repository_id: number;
   status: RunStatus;
   stage: string;
+  provider: string;
   model: string;
   error: string | null;
   input_tokens: number;
@@ -594,7 +596,9 @@ export interface InvestigationEvent {
 
 export interface AiStatus {
   configured: boolean;
-  model: string;
+  provider: string | null;
+  model: string | null;
+  providers: string[];
   budget_tokens: number;
   sandbox: { mode: string; available: boolean };
 }
@@ -614,10 +618,30 @@ export interface AgentStats {
 }
 
 export interface AgentsOverview {
-  model: string;
+  provider: string | null;
+  model: string | null;
   configured: boolean;
   budget_tokens: number;
   agents: AgentStats[];
   investigations: { done: number; cost_usd: number; avg_duration_ms: number | null };
   human_review: { reviewed: number; confirmed: number; rejected: number; rejected_rate: number | null };
+}
+
+export interface AiProvider {
+  id: string;
+  label: string;
+  configured: boolean;
+  default_model: string | null;
+  base_url: string | null;
+  key_variable: string | null;
+  also_reads: string[];
+  base_variable: string | null;
+  structured_output: boolean;
+  note: string;
+}
+
+export interface AiProviders {
+  provider: string | null;
+  model: string | null;
+  providers: AiProvider[];
 }

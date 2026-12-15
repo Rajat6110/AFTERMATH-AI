@@ -242,12 +242,18 @@ class InvestigationFindingOut(ORM):
     human_verdict: str | None
 
 
+class InvestigationCreate(BaseModel):
+    provider: str | None = Field(None, max_length=32)
+    model: str | None = Field(None, max_length=200)
+
+
 class InvestigationBrief(ORM):
     id: int
     analysis_id: int
     repository_id: int
     status: str
     stage: str
+    provider: str
     model: str
     error: str | None
     input_tokens: int

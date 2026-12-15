@@ -1,17 +1,19 @@
-"""The agent loop: Claude with read-only tools, ending in a structured answer.
+"""The agent loop: a model with read-only tools, ending in a structured answer.
 
-One request per turn through the official Anthropic SDK (Messages API, streamed). The loop is
-written out rather than using the SDK's tool runner because every tool call is logged as an event
-for the live timeline and checked against a per-investigation token budget.
+The loop speaks one neutral request shape; ``providers.py`` translates it for Anthropic (official
+SDK) or any OpenAI-compatible provider. It is written out rather than using an SDK tool runner
+because every tool call is logged as an event for the live timeline and checked against a
+per-investigation token budget.
 
-History is append-only: assistant turns go back exactly as received (thinking blocks included),
-which keeps the prompt cache warm and the thinking blocks valid.
+History is append-only: assistant turns go back exactly as received (Claude's thinking blocks
+included), which keeps prompt caches warm and thinking blocks valid.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -25,12 +27,6 @@ from aftermath.config import Settings
 
 log = logging.getLogger(__name__)
 
-BETAS = [
-    "server-side-fallback-2026-07-01",  # retry a classifier refusal on a recommended model
-    "thinking-display-updates-2026-08-18",  # short progress notes between tool calls
-]
-MAX_OUTPUT_TOKENS = 32_000
-
 # USD per million tokens: input, output, cache write (5 min), cache read.
 PRICES: dict[str, tuple[float, float, float, float]] = {
     "claude-opus-5-5": (4.0, 20.0, 5.0, 0.20),
@@ -38,6 +34,7 @@ PRICES: dict[str, tuple[float, float, float, float]] = {
     "claude-opus-4-8": (5.0, 25.0, 6.25, 0.50),
     "claude-sonnet-5-5": (2.0, 10.0, 2.5, 0.10),
 }
+MAX_SCHEMA_RETRIES = 2
 
 
 class AgentError(Exception):
@@ -49,35 +46,9 @@ class BudgetExceeded(AgentError):
 
 
 class Backend(Protocol):
-    """Sends one Messages API request; returns the final message."""
+    """Sends one neutral request; returns a message with content blocks, stop_reason, usage."""
 
     def complete(self, request: dict[str, Any]) -> Any: ...
-
-
-class AnthropicBackend:
-    def __init__(self, settings: Settings):
-        import anthropic
-
-        key = settings.anthropic_api_key or _env_key()
-        if not key:
-            raise AgentError(
-                "No Anthropic API key is configured. Set AFTERMATH_ANTHROPIC_API_KEY on the "
-                "API and worker, then try again."
-            )
-        # base_url is explicit so an unrelated ANTHROPIC_BASE_URL never redirects requests.
-        self.client = anthropic.Anthropic(
-            api_key=key, base_url=settings.anthropic_base_url, max_retries=3, timeout=600
-        )
-
-    def complete(self, request: dict[str, Any]) -> Any:
-        with self.client.beta.messages.stream(**request) as stream:
-            return stream.get_final_message()
-
-
-def _env_key() -> str | None:
-    import os
-
-    return os.environ.get("ANTHROPIC_API_KEY")
 
 
 @dataclass
@@ -88,13 +59,14 @@ class Usage:
     cache_write_tokens: int = 0
     cost_usd: float = 0.0
     requests: int = 0
+    cost_known: bool = True
 
     @property
     def total(self) -> int:
         """Tokens that count against the budget (cache reads are cheap and excluded)."""
         return self.input_tokens + self.cache_write_tokens + self.output_tokens
 
-    def add(self, usage: Any, model: str) -> Usage:
+    def add(self, usage: Any, model: str, reported: float | None = None, prices=None) -> Usage:
         delta = Usage(
             input_tokens=getattr(usage, "input_tokens", 0) or 0,
             output_tokens=getattr(usage, "output_tokens", 0) or 0,
@@ -102,16 +74,24 @@ class Usage:
             cache_write_tokens=getattr(usage, "cache_creation_input_tokens", 0) or 0,
             requests=1,
         )
-        p_in, p_out, p_w, p_r = PRICES.get(model, PRICES["claude-opus-5-5"])
-        delta.cost_usd = (
-            delta.input_tokens * p_in
-            + delta.output_tokens * p_out
-            + delta.cache_write_tokens * p_w
-            + delta.cache_read_tokens * p_r
-        ) / 1_000_000
+        if reported is not None:  # the provider said what the request cost
+            delta.cost_usd = float(reported)
+        else:
+            table = PRICES.get(model) or prices
+            if table:
+                p_in, p_out, p_w, p_r = table
+                delta.cost_usd = (
+                    delta.input_tokens * p_in
+                    + delta.output_tokens * p_out
+                    + delta.cache_write_tokens * p_w
+                    + delta.cache_read_tokens * p_r
+                ) / 1_000_000
+            else:
+                delta.cost_known = False
         for f in ("input_tokens", "output_tokens", "cache_read_tokens", "cache_write_tokens"):
             setattr(self, f, getattr(self, f) + getattr(delta, f))
         self.cost_usd += delta.cost_usd
+        self.cost_known = self.cost_known and delta.cost_known
         self.requests += 1
         return delta
 
@@ -143,7 +123,16 @@ class Runner:
     settings: Settings
     toolbox: Toolbox
     emit: Emit
+    model: str
+    provider: str = "anthropic"
     usage: Usage = field(default_factory=Usage)
+
+    @property
+    def prices(self) -> tuple[float, float, float, float] | None:
+        s = self.settings
+        if s.ai_price_input is None or s.ai_price_output is None:
+            return None
+        return (s.ai_price_input, s.ai_price_output, s.ai_price_input, s.ai_price_input)
 
     @property
     def budget_left(self) -> int:
@@ -155,31 +144,24 @@ class Runner:
         started = time.monotonic()
         mine = Usage()
         calls = 0
-        served = self.settings.ai_model
+        served = self.model
         tools = tool_params(spec.tools)
+        schema = strict_schema(spec.output)
         messages: list[dict[str, Any]] = [{"role": "user", "content": prompt}]
         warned = False
+        schema_retries = 0
         for turn in range(self.settings.agent_max_turns):
             if turn and self.budget_left <= 0:
                 raise BudgetExceeded(f"The token budget ran out during {spec.name}.")
             request: dict[str, Any] = {
-                "model": self.settings.ai_model,
-                "max_tokens": MAX_OUTPUT_TOKENS,
-                "betas": BETAS,
-                "fallbacks": "default",
-                "system": [
-                    {"type": "text", "text": spec.system, "cache_control": {"type": "ephemeral"}}
-                ],
+                "model": self.model,
+                "system": spec.system,
                 "messages": messages,
-                "thinking": {"type": "adaptive", "display": "updates"},
-                "output_config": {
-                    "effort": spec.effort,
-                    "format": {"type": "json_schema", "schema": strict_schema(spec.output)},
-                },
-                "cache_control": {"type": "ephemeral"},
+                "tools": tools,
+                "output_schema": schema,
+                "output_name": spec.name,
+                "effort": spec.effort,
             }
-            if tools:
-                request["tools"] = tools
             try:
                 resp = self.backend.complete(request)
             except AgentError:
@@ -187,8 +169,9 @@ class Runner:
             except Exception as exc:  # SDK errors: auth, rate limit after retries, network
                 raise AgentError(_api_error(exc)) from exc
             served = getattr(resp, "model", None) or served
-            delta = self.usage.add(resp.usage, served)
-            mine.add(resp.usage, served)
+            reported = getattr(resp, "cost_usd", None)
+            delta = self.usage.add(resp.usage, served, reported, self.prices)
+            mine.add(resp.usage, served, reported, self.prices)
             self.emit(
                 "usage",
                 spec.name,
@@ -198,6 +181,7 @@ class Runner:
                     "output_tokens": delta.output_tokens,
                     "cache_read_tokens": delta.cache_read_tokens,
                     "cost_usd": round(delta.cost_usd, 5),
+                    "cost_known": delta.cost_known,
                     "model": served,
                 },
             )
@@ -261,11 +245,26 @@ class Runner:
                 raise AgentError(f"{spec.name} ran out of output tokens before answering.")
             text = "".join(_block_text(b, "text") for b in resp.content)
             try:
-                output = spec.output.model_validate(json.loads(text))
-            except (json.JSONDecodeError, ValidationError) as exc:
-                raise AgentError(
-                    f"{spec.name} returned an answer that does not fit its schema."
-                ) from exc
+                output = spec.output.model_validate(extract_json(text))
+            except (ValueError, ValidationError) as exc:
+                # Models without enforced structured output sometimes miss the schema: say
+                # what was wrong and ask again (appended, never edited).
+                if schema_retries >= MAX_SCHEMA_RETRIES:
+                    raise AgentError(
+                        f"{spec.name} returned an answer that does not fit its schema."
+                    ) from exc
+                schema_retries += 1
+                self.emit(
+                    "progress", spec.name, {"text": "Answer did not fit the schema; asking again."}
+                )
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "Your answer could not be used: "
+                        f"{str(exc)[:600]}\nReply with only the JSON object the schema describes.",
+                    }
+                )
+                continue
             return AgentResult(
                 output=output,
                 usage=mine,
@@ -292,15 +291,31 @@ def _block_text(block: Any, kind: str) -> str:
     return _get(block, "thinking" if kind == "thinking" else "text") or ""
 
 
+def extract_json(text: str) -> Any:
+    """The JSON object in a model's answer, tolerating code fences and surrounding prose."""
+    t = text.strip()
+    fenced = re.search(r"```(?:json)?\s*(.*?)```", t, re.S)
+    if fenced:
+        t = fenced.group(1).strip()
+    try:
+        return json.loads(t)
+    except json.JSONDecodeError:
+        start, end = t.find("{"), t.rfind("}")
+        if start < 0 or end <= start:
+            raise ValueError("the answer contains no JSON object") from None
+        return json.loads(t[start : end + 1])
+
+
 def _api_error(exc: Exception) -> str:
     name = type(exc).__name__
     status = getattr(exc, "status_code", None)
     msg = getattr(exc, "message", None) or str(exc)
     hints = {
-        401: "The Anthropic API key was rejected. Check AFTERMATH_ANTHROPIC_API_KEY.",
-        403: "The Anthropic API key does not have access to this model.",
-        429: "The Anthropic API is rate limiting this key; try again shortly.",
+        401: "The provider rejected the API key. Check the key configured for it.",
+        403: "The API key does not have access to this model.",
+        404: "The provider does not know this model. Check the model id.",
+        429: "The provider is rate limiting this key; try again shortly.",
     }
     if status in hints:
-        return hints[status]
-    return f"Claude API error ({name}{f' {status}' if status else ''}): {msg[:300]}"
+        return f"{hints[status]} ({msg[:200]})"
+    return f"Model API error ({name}{f' {status}' if status else ''}): {msg[:300]}"

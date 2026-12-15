@@ -37,11 +37,28 @@ class Settings(BaseSettings):
     # Test selection follows the cone further: a missed test costs more than an extra one.
     impact_test_depth: int = 8
 
-    # Phase 4: AI investigation. The key may also come from ANTHROPIC_API_KEY.
+    # Phase 4: AI investigation. Providers and their keys (see aftermath/agents/providers.py).
+    # Each key may also come from the provider's usual variable, e.g. OPENAI_API_KEY.
+    ai_provider: str = "anthropic"  # default provider when an investigation names none
+    ai_model: str | None = None  # default model for ai_provider (Anthropic: claude-opus-5-5)
     anthropic_api_key: str | None = Field(default=None, repr=False)
     # Pinned, so an ANTHROPIC_BASE_URL meant for another tool never redirects the agents.
     anthropic_base_url: str = "https://api.anthropic.com"
-    ai_model: str = "claude-opus-5-5"
+    openai_api_key: str | None = Field(default=None, repr=False)
+    gemini_api_key: str | None = Field(default=None, repr=False)
+    openrouter_api_key: str | None = Field(default=None, repr=False)
+    groq_api_key: str | None = Field(default=None, repr=False)
+    together_api_key: str | None = Field(default=None, repr=False)
+    deepseek_api_key: str | None = Field(default=None, repr=False)
+    mistral_api_key: str | None = Field(default=None, repr=False)
+    fireworks_api_key: str | None = Field(default=None, repr=False)
+    ollama_base_url: str | None = None  # e.g. http://localhost:11434/v1
+    custom_base_url: str | None = None  # any OpenAI-compatible server or router
+    custom_api_key: str | None = Field(default=None, repr=False)
+    ai_max_output_tokens: int | None = None  # override the provider's default output limit
+    # USD per million tokens, for providers that do not report cost (Claude prices are built in).
+    ai_price_input: float | None = None
+    ai_price_output: float | None = None
     investigation_token_budget: int = 800_000  # input + output tokens, all agents together
     agent_max_turns: int = 16  # model calls per agent
 

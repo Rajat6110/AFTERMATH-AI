@@ -263,9 +263,12 @@ export default function InvestigationPage() {
               <Link href={`/changes/${inv.analysis_id}`} className="text-accent hover:underline print:hidden">
                 Change analysis
               </Link>
-              <span className="font-mono">{inv.model}</span>
+              <span className="font-mono">
+                {inv.provider} · {inv.model}
+              </span>
               <span title={`${totalIn.toLocaleString()} input tokens (${inv.cache_read_tokens.toLocaleString()} from cache), ${inv.output_tokens.toLocaleString()} output`}>
-                {tokens(totalIn)} in · {tokens(inv.output_tokens)} out · about {money(inv.cost_usd)}
+                {tokens(totalIn)} in · {tokens(inv.output_tokens)} out ·{" "}
+                {inv.report?.cost_known === false ? "cost not reported by the provider" : `about ${money(inv.cost_usd)}`}
               </span>
               <span className="text-faint">
                 {timeAgo(inv.created_at)}

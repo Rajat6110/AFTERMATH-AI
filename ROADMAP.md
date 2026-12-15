@@ -389,7 +389,9 @@ LangGraph state machine; every node calls Claude through the **official Anthropi
   - A probe test inside the sandbox confirms no network, a read-only workspace and a non-root user.
 - [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked. **Cost is tracked:** per request, per agent and per investigation, against a token budget. **Time is not measured with Claude yet.**
 
-**Status: built; measurements with Claude pending.** Choices made while building:
+**Status: built; measurements with a real model pending.** Added after Phase 4: the agents work with eleven providers, not only Claude. Anthropic goes through its SDK. OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral, Fireworks, Ollama and any OpenAI-compatible endpoint go through one adapter. The provider and model are chosen per investigation, and grounding is identical for all of them.
+
+Choices made while building:
 - **No LangGraph.** The pipeline is a fixed sequence with early exits. A plain Python sequence plus a written-out tool loop (for per-call events and the budget) needed no framework.
 - **Messages API with structured outputs and strict tools.** The final answer comes through `output_config.format`, because forced `tool_choice` is not available on Claude Opus 5.5.
 - **Refusal fallbacks are on.** `fallbacks: "default"` retries a classifier decline on a recommended model.

@@ -6,6 +6,7 @@
   "repository_id": 1,
   "status": "done",
   "stage": "done",
+  "provider": "anthropic",
   "model": "claude-opus-5-5",
   "error": null,
   "input_tokens": 7000,
@@ -14,9 +15,9 @@
   "cache_write_tokens": 0,
   "cost_usd": 0.056,
   "budget_tokens": 800000,
-  "created_at": "2026-12-15T11:27:51.520602",
-  "completed_at": "2026-12-15T11:27:51.598421",
-  "duration_ms": 75,
+  "created_at": "2026-12-15T11:41:12.180249",
+  "completed_at": "2026-12-15T11:41:12.282159",
+  "duration_ms": 94,
   "headline": "Amounts now show three decimals.",
   "findings_count": 1,
   "repository_name": "local/python_shop",
@@ -34,7 +35,7 @@
    "agents": {
     "repository_analysis": {
      "status": "done",
-     "duration_ms": 6,
+     "duration_ms": 12,
      "tool_calls": 1,
      "input_tokens": 2000,
      "output_tokens": 400,
@@ -61,7 +62,7 @@
     },
     "test_generation": {
      "status": "done",
-     "duration_ms": 2,
+     "duration_ms": 3,
      "tool_calls": 0,
      "input_tokens": 1000,
      "output_tokens": 200,
@@ -70,7 +71,7 @@
     },
     "review": {
      "status": "done",
-     "duration_ms": 2,
+     "duration_ms": 3,
      "tool_calls": 0,
      "input_tokens": 1000,
      "output_tokens": 200,
@@ -124,7 +125,8 @@
      "pytest"
     ]
    },
-   "early_exit": false
+   "early_exit": false,
+   "cost_known": true
   },
   "analysis": {
    "id": 1,
@@ -159,14 +161,14 @@
     },
     "max_depth": 3,
     "test_depth": 8,
-    "graph_revision": "203ff7350021d018bd9588936fb4fd95646e2c04",
+    "graph_revision": "ece6669b3d567e1bb253be571b09662863c8b75f",
     "truncated": false,
     "warnings": [],
     "parse_failed": []
    },
-   "created_at": "2026-12-15T11:27:51.468813",
-   "completed_at": "2026-12-15T11:27:51.501020",
-   "duration_ms": 29,
+   "created_at": "2026-12-15T11:41:12.116798",
+   "completed_at": "2026-12-15T11:41:12.156471",
+   "duration_ms": 36,
    "repository_name": "local/python_shop"
   },
   "findings": [
@@ -216,7 +218,7 @@
      "base": {
       "exit_code": 0,
       "timed_out": false,
-      "duration_ms": 460,
+      "duration_ms": 471,
       "tests": 1,
       "failures": 0,
       "errors": 0,
@@ -227,7 +229,7 @@
      "head": {
       "exit_code": 1,
       "timed_out": false,
-      "duration_ms": 427,
+      "duration_ms": 496,
       "tests": 1,
       "failures": 1,
       "errors": 0,
@@ -239,9 +241,9 @@
      "verdict_text": "Catches the change: passes before it, fails after it."
     },
     "log": "Reusing dependency image aftermath-sandbox:r1-92ff6c7f1a1c.\n$ pytest tests/test_fmt.py  # base side\n.                                                                        [100%]\n1 passed in 0.01s\n\n$ pytest tests/test_fmt.py  # head side\nF                                                                        [100%]\n=================================== FAILURES ===================================\n____________________________ test_fmt_two_decimals _____________________________\n\n    def test_fmt_two_decimals():\n>       assert fmt(3) == \"3.00\"\nE       AssertionError: assert '3.000' == '3.00'\nE         \nE         - 3.00\nE         + 3.000\nE         ?     +\n\ntests/test_fmt.py:5: AssertionError\n=========================== short test summary info ============================\nFAILED tests/test_fmt.py::test_fmt_two_decimals - AssertionError: assert '3.0...\n1 failed in 0.02s\n",
-    "approved_at": "2026-12-15T11:27:51.615216",
-    "started_at": "2026-12-15T11:27:51.618673",
-    "finished_at": "2026-12-15T11:27:52.644073",
+    "approved_at": "2026-12-15T11:41:12.301150",
+    "started_at": "2026-12-15T11:41:12.304560",
+    "finished_at": "2026-12-15T11:41:13.425705",
     "repository_name": "local/python_shop",
     "analysis_title": "Show amounts with three decimals"
    }
@@ -262,7 +264,7 @@
      "read_test_file"
     ]
    },
-   "created_at": "2026-12-15T11:27:51.537349"
+   "created_at": "2026-12-15T11:41:12.205919"
   },
   {
    "seq": 2,
@@ -274,9 +276,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.539360"
+   "created_at": "2026-12-15T11:41:12.208324"
   },
   {
    "seq": 3,
@@ -288,10 +291,10 @@
      "path": "src/shop/utils/money.py"
     },
     "ok": true,
-    "ms": 1,
+    "ms": 2,
     "preview": "{\n \"path\": \"src/shop/utils/money.py\",\n \"imported_by\": 1,\n \"imports\": 0,\n \"symbols\": [\n  {\n   \"name\": \"shop.utils.money\",\n   \"kind\": \"module\",\n   \"lines\": \"1-2\",\n   \"signature\": null\n  },\n  {\n   \"name\": \"shop.utils.money.fmt\",\n   \"kind\": \"function\",\n   \"lines\": \"1-2\",\n   \"signature\": \"def fmt(value: "
    },
-   "created_at": "2026-12-15T11:27:51.542151"
+   "created_at": "2026-12-15T11:41:12.211859"
   },
   {
    "seq": 4,
@@ -303,9 +306,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.543599"
+   "created_at": "2026-12-15T11:41:12.217458"
   },
   {
    "seq": 5,
@@ -314,7 +318,7 @@
    "data": {
     "text": "Wrapping up."
    },
-   "created_at": "2026-12-15T11:27:51.544463"
+   "created_at": "2026-12-15T11:41:12.219113"
   },
   {
    "seq": 6,
@@ -322,14 +326,14 @@
    "agent": "repository_analysis",
    "data": {
     "status": "done",
-    "duration_ms": 6,
+    "duration_ms": 12,
     "tool_calls": 1,
     "input_tokens": 2000,
     "output_tokens": 400,
     "cost_usd": 0.016,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.545391"
+   "created_at": "2026-12-15T11:41:12.220564"
   },
   {
    "seq": 7,
@@ -345,7 +349,7 @@
      "get_symbol"
     ]
    },
-   "created_at": "2026-12-15T11:27:51.551308"
+   "created_at": "2026-12-15T11:41:12.227111"
   },
   {
    "seq": 8,
@@ -357,9 +361,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.553295"
+   "created_at": "2026-12-15T11:41:12.229005"
   },
   {
    "seq": 9,
@@ -368,7 +373,7 @@
    "data": {
     "text": "Wrapping up."
    },
-   "created_at": "2026-12-15T11:27:51.554279"
+   "created_at": "2026-12-15T11:41:12.230091"
   },
   {
    "seq": 10,
@@ -383,7 +388,7 @@
     "cost_usd": 0.008,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.555240"
+   "created_at": "2026-12-15T11:41:12.231272"
   },
   {
    "seq": 11,
@@ -402,7 +407,7 @@
      "git_blame"
     ]
    },
-   "created_at": "2026-12-15T11:27:51.559427"
+   "created_at": "2026-12-15T11:41:12.235137"
   },
   {
    "seq": 12,
@@ -414,9 +419,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.561927"
+   "created_at": "2026-12-15T11:41:12.236814"
   },
   {
    "seq": 13,
@@ -434,7 +440,7 @@
     "ms": 2,
     "preview": "src/shop/services/billing.py (head)\n    1  import shop.utils.log\n    2  from shop.utils import money as m\n    3  \n    4  from ..models import Order\n    5  \n    6  \n    7  def charge(order: Order) -> str:\n    8      amount = m.fmt(order.total())\n    9      shop.utils.log.info(f\"charged {amount}\")\n   "
    },
-   "created_at": "2026-12-15T11:27:51.565645"
+   "created_at": "2026-12-15T11:41:12.240702"
   },
   {
    "seq": 14,
@@ -446,9 +452,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.567529"
+   "created_at": "2026-12-15T11:41:12.242274"
   },
   {
    "seq": 15,
@@ -457,7 +464,7 @@
    "data": {
     "text": "Wrapping up."
    },
-   "created_at": "2026-12-15T11:27:51.568549"
+   "created_at": "2026-12-15T11:41:12.243644"
   },
   {
    "seq": 16,
@@ -472,7 +479,7 @@
     "cost_usd": 0.016,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.569643"
+   "created_at": "2026-12-15T11:41:12.244846"
   },
   {
    "seq": 17,
@@ -483,7 +490,7 @@
     "path": "src/shop/services/billing.py",
     "severity": "medium"
    },
-   "created_at": "2026-12-15T11:27:51.576384"
+   "created_at": "2026-12-15T11:41:12.254968"
   },
   {
    "seq": 18,
@@ -493,7 +500,7 @@
     "title": "Handler.render crashes",
     "reason": "src/shop/api.py:3 (head): line 3 of src/shop/api.py (head) reads: from shop import User, charge"
    },
-   "created_at": "2026-12-15T11:27:51.577382"
+   "created_at": "2026-12-15T11:41:12.257201"
   },
   {
    "seq": 19,
@@ -509,7 +516,7 @@
      "get_tests_for"
     ]
    },
-   "created_at": "2026-12-15T11:27:51.579543"
+   "created_at": "2026-12-15T11:41:12.260135"
   },
   {
    "seq": 20,
@@ -521,9 +528,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.581329"
+   "created_at": "2026-12-15T11:41:12.261993"
   },
   {
    "seq": 21,
@@ -532,7 +540,7 @@
    "data": {
     "text": "Wrapping up."
    },
-   "created_at": "2026-12-15T11:27:51.582503"
+   "created_at": "2026-12-15T11:41:12.263008"
   },
   {
    "seq": 22,
@@ -540,14 +548,14 @@
    "agent": "test_generation",
    "data": {
     "status": "done",
-    "duration_ms": 2,
+    "duration_ms": 3,
     "tool_calls": 0,
     "input_tokens": 1000,
     "output_tokens": 200,
     "cost_usd": 0.008,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.583709"
+   "created_at": "2026-12-15T11:41:12.264295"
   },
   {
    "seq": 23,
@@ -560,7 +568,7 @@
      "read_lines"
     ]
    },
-   "created_at": "2026-12-15T11:27:51.590809"
+   "created_at": "2026-12-15T11:41:12.273650"
   },
   {
    "seq": 24,
@@ -572,9 +580,10 @@
     "output_tokens": 200,
     "cache_read_tokens": 0,
     "cost_usd": 0.008,
+    "cost_known": true,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.592617"
+   "created_at": "2026-12-15T11:41:12.276568"
   },
   {
    "seq": 25,
@@ -583,7 +592,7 @@
    "data": {
     "text": "Wrapping up."
    },
-   "created_at": "2026-12-15T11:27:51.593689"
+   "created_at": "2026-12-15T11:41:12.277661"
   },
   {
    "seq": 26,
@@ -591,14 +600,14 @@
    "agent": "review",
    "data": {
     "status": "done",
-    "duration_ms": 2,
+    "duration_ms": 3,
     "tool_calls": 0,
     "input_tokens": 1000,
     "output_tokens": 200,
     "cost_usd": 0.008,
     "model": "claude-opus-5-5"
    },
-   "created_at": "2026-12-15T11:27:51.594796"
+   "created_at": "2026-12-15T11:41:12.278744"
   },
   {
    "seq": 27,
@@ -608,7 +617,7 @@
     "findings": 1,
     "tests": 1
    },
-   "created_at": "2026-12-15T11:27:51.601871"
+   "created_at": "2026-12-15T11:41:12.286306"
   }
  ],
  "analysis": {
@@ -644,14 +653,14 @@
    },
    "max_depth": 3,
    "test_depth": 8,
-   "graph_revision": "203ff7350021d018bd9588936fb4fd95646e2c04",
+   "graph_revision": "ece6669b3d567e1bb253be571b09662863c8b75f",
    "truncated": false,
    "warnings": [],
    "parse_failed": []
   },
-  "created_at": "2026-12-15T11:27:51.468813",
-  "completed_at": "2026-12-15T11:27:51.501020",
-  "duration_ms": 29,
+  "created_at": "2026-12-15T11:41:12.116798",
+  "completed_at": "2026-12-15T11:41:12.156471",
+  "duration_ms": 36,
   "repository_name": "local/python_shop",
   "files": [
    {

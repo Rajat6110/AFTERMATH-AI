@@ -43,3 +43,5 @@ ignore = ["B008"]
 # Agent prompts and tool descriptions are prose read by the model.
 "aftermath/agents/prompts.py" = ["E501"]
 "aftermath/agents/tools.py" = ["E501"]
+# The provider table reads best one provider per line.
+"aftermath/agents/providers.py" = ["E501"]

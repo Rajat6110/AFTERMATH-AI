@@ -2,6 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Settings } from "lucide-react";
+import { AiProvidersCard } from "@/components/investigations/AiProvidersCard";
 import { Card, PageHeader, Pill, StatRow } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
@@ -37,7 +38,7 @@ export default function SettingsPage() {
         section="System"
         icon={<Settings size={26} />}
         title="Settings"
-        description="How this server connects to GitHub and what it refuses to read. These values come from server environment variables."
+        description="How this server connects to GitHub and to AI providers, and what it refuses to read. These values come from server environment variables."
       />
       {data && (
         <div className="grid gap-5 lg:grid-cols-2">
@@ -72,6 +73,7 @@ export default function SettingsPage() {
           <Card title="Skipped" subtitle="Vendored folders and generated files">
             <Patterns items={[...data.exclusions.vendored_dirs.map((d) => `${d}/`), ...data.exclusions.generated_patterns]} />
           </Card>
+          <AiProvidersCard />
         </div>
       )}
     </>
