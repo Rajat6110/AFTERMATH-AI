@@ -68,7 +68,7 @@ function check(cond, msg) {
 
   // Dashboard card.
   const name = REPO.split("/")[1];
-  const card = page.locator("a", { hasText: name }).first();
+  const card = page.locator("a", { hasText: name }).filter({ hasText: "indexed" }).first();
   await card.getByText("indexed").waitFor({ timeout: 10000 });
   check(true, "dashboard card shows indexed status");
   await page.mouse.move(10, 10);
@@ -112,6 +112,8 @@ function check(cond, msg) {
   const evidence = incoming.getByRole("button", { name: /from \.exc import BadData/ }).first();
   await evidence.waitFor();
   check(true, "each dependency shows the source line that created it");
+  await page.getByTestId("inspector-ownership").getByText(/commit/).first().waitFor({ timeout: 15000 });
+  check(true, "inspector shows who changed the file");
   await page.waitForTimeout(700);
   await page.screenshot({ path: `${OUT}/p2-inspector.png` });
 
@@ -136,6 +138,11 @@ function check(cond, msg) {
   check(true, "symbol-level graph renders");
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${OUT}/p2-symbols.png` });
+
+  await page.getByRole("tab", { name: "Matrix" }).click();
+  await page.getByTestId("dependency-matrix").locator("tbody tr").first().waitFor({ timeout: 15000 });
+  check((await page.getByTestId("dependency-matrix").locator("tbody tr").count()) >= 2, "matrix shows folder dependencies");
+  await page.getByRole("tab", { name: "Files" }).click();
 
   // Phase 3: change analysis of a pasted diff.
   const repoId = Number(new URL(page.url()).searchParams.get("repo"));
@@ -259,6 +266,8 @@ function check(cond, msg) {
 
   // Phase 5: per-repository GitHub write policy (everything starts off).
   await page.goto(`${BASE}/repos/${repoId}`);
+  await page.getByTestId("hotspots").waitFor({ timeout: 15000 });
+  check(true, "repository page shows hotspots");
   const policy = page.getByTestId("github-policy");
   await policy.waitFor({ timeout: 15000 });
   const checksSwitch = policy.getByRole("switch", { name: "Post a check run on pull requests" });

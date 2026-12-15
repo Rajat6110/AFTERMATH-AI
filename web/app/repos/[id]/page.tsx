@@ -8,6 +8,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useState } from "react";
 import { FilePreview } from "@/components/repos/FilePreview";
 import { FileTree } from "@/components/repos/FileTree";
+import { Hotspots } from "@/components/repos/Hotspots";
 import { RepoStatus } from "@/components/repos/RepoCard";
 import { Avatars } from "@/components/ui/Avatars";
 import { LanguageBar } from "@/components/ui/LanguageBar";
@@ -130,6 +131,7 @@ export default function RepoPage() {
             <FilePreview repoId={id} file={selected} onClose={() => setSelected(null)} />
           ) : (
             <div className="space-y-5">
+              {repo.data?.latest_revision && <Hotspots repoId={id} />}
               <Card title="Languages" subtitle="Share of lines in source files">
                 <LanguageBar languages={s.languages} max={8} />
                 <table className="mt-4 w-full text-[13px]">

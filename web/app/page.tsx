@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 import { AnalysisList } from "@/components/changes/AnalysisList";
 import { ConnectDialog } from "@/components/repos/ConnectDialog";
+import { Hotspots } from "@/components/repos/Hotspots";
 import { RepoCard } from "@/components/repos/RepoCard";
 import { Button, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { compact } from "@/lib/format";
@@ -35,6 +36,12 @@ export default function OverviewPage() {
     [repos.data, q, sort],
   );
   const o = overview.data;
+  const scanned = useMemo(
+    () => (repos.data ?? []).filter((r) => r.latest_revision).sort(SORTS.recent),
+    [repos.data],
+  );
+  const [hotRepo, setHotRepo] = useState<number | null>(null);
+  const hotId = hotRepo ?? scanned[0]?.id ?? 0;
 
   return (
     <>
@@ -68,6 +75,32 @@ export default function OverviewPage() {
             </div>
           ))}
         </dl>
+      )}
+
+      {hotId > 0 && (
+        <div className="mb-6">
+          <Hotspots
+            repoId={hotId}
+            action={
+              scanned.length > 1 ? (
+                <select
+                  value={hotId}
+                  onChange={(e) => setHotRepo(Number(e.target.value))}
+                  aria-label="Repository for hotspots"
+                  className="h-8 rounded-lg border border-line-strong bg-panel-2 px-2 font-mono text-[12.5px] text-ink"
+                >
+                  {scanned.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.full_name}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <span className="font-mono text-[12.5px] text-muted">{scanned[0]?.full_name}</span>
+              )
+            }
+          />
+        </div>
       )}
 
       {(analyses.data?.length ?? 0) > 0 && (

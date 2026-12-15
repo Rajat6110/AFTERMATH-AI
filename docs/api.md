@@ -53,6 +53,9 @@ signed-in session when sign-in is configured. Writes are rate limited per user.
 | `GET` | `/api/repos/{repo_id}/graph/file` | File Detail |
 | `GET` | `/api/repos/{repo_id}/health` | Health |
 | `GET` | `/api/repos/{repo_id}/hotfiles` | Hot Files |
+| `GET` | `/api/repos/{repo_id}/hotspots` | Files that change often and that much of the codebase depends on, with weekly churn. |
+| `GET` | `/api/repos/{repo_id}/matrix` | Dependencies between folders: cell [i][j] counts file links from group i to group j. |
+| `GET` | `/api/repos/{repo_id}/ownership` | CODEOWNERS owners and the people who changed the file most, from git history. |
 | `GET` | `/api/repos/{repo_id}/symbols` | Search Symbols |
 | `GET` | `/api/repos/{repo_id}/symbols/{symbol_id}` | Symbol Detail |
 

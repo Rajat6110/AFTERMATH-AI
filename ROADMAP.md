@@ -463,7 +463,13 @@ Not built yet; moved to later phases:
 - **Deployment:** `render.yaml` deploys the API, web app and Postgres on Render's free tier. Live at https://aftermath-web-wu84.onrender.com, with sign-in on. Verified there: sign-in, scanning zustand (52 files, about 3 s), the explorer, a commit analysis (high risk, 9 affected files, 2.2 s) and the metrics page. An AI investigation reached the provider and stopped cleanly at its free daily limit. Clones lost when a free instance restarts are cloned again on first use.
 - **Docs:** `docs/deploy.md` (Render, Docker Compose, Vercel for the web app), `docs/api.md` (generated from the OpenAPI schema) and six ADRs in `docs/adr/`.
 
-Not built yet: Cycles and Matrix views, CODEOWNERS ownership, hotspot trends, teams.
+**Progress: product completion done, except teams.**
+- **Matrix view:** a dependency structure matrix of folders. The folder depth is chosen automatically: the shallowest level with at least 4 folders where none holds more than 60% of the files. Rows import columns; folders most depended on sort last, so a clean layering sits on one side of the diagonal. Folders that depend on each other are amber (Django: 39 such pairs among 22 folders). Clicking a folder filters the graph to it.
+- **Cycles:** a list of import cycles next to the existing graph overlay; picking one selects its first file and shows the cycle.
+- **Ownership in the Inspector:** the CODEOWNERS rule covering the file (`.github/`, root or `docs/`; last match wins, gitignore-style patterns), and the top authors by commits in the fetched history.
+- **Hotspots over time:** on the dashboard and repository page. Files are ranked by commits × √(1 + importers) over the 12 weeks up to the latest commit, each with a weekly sparkline, plus change analyses per week with the high-risk share.
+
+Not built: teams and workspaces (one installation is one team).
 
 ### Production readiness
 - Auth (GitHub OAuth sign-in), teams/workspaces, rate limits.

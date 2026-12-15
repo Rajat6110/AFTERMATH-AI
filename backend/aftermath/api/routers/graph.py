@@ -348,3 +348,192 @@ def symbol_detail(repo_id: int, symbol_id: int, db: Session = Depends(get_db)) -
         "callers": [e for e in _edge_rows(db, rev, target_symbol=s.id) if e["type"] != "tests"],
         "callees": [e for e in _edge_rows(db, rev, source_symbol=s.id) if e["target_symbol"]],
     }
+
+
+# ── Phase 5: matrix, ownership and hotspots ───────────────────────────────────────────
+
+
+def _common_dir(paths: list[str]) -> list[str]:
+    parts = [p.split("/")[:-1] for p in paths]
+    if not parts:
+        return []
+    prefix = parts[0]
+    for ps in parts[1:]:
+        n = 0
+        while n < min(len(prefix), len(ps)) and prefix[n] == ps[n]:
+            n += 1
+        prefix = prefix[:n]
+    return prefix
+
+
+def _group(path: str, skip: int, depth: int) -> str:
+    dirs = path.split("/")[:-1][skip:]
+    return "/".join(dirs[:depth]) if dirs else "(top level)"
+
+
+@router.get("/matrix")
+def matrix(
+    repo_id: int,
+    depth: int | None = Query(None, ge=1, le=4, description="Folder levels; omit to choose"),
+    include_tests: bool = False,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Dependencies between folders: cell [i][j] counts file links from group i to group j."""
+    g = _graph(_ready(db, repo_id)).g
+    nodes = [n for n in g.nodes if include_tests or not g.nodes[n]["is_test"]]
+    common = _common_dir(nodes)
+    skip = len(common)
+    if depth is None:
+        # The shallowest level with at least 4 folders, none holding over 60% of the files,
+        # and no more than 40 folders.
+        depth = 1
+        for d in range(1, 5):
+            sizes_d: dict[str, int] = {}
+            for n in nodes:
+                grp = _group(n, skip, d)
+                sizes_d[grp] = sizes_d.get(grp, 0) + 1
+            if len(sizes_d) > 40:
+                break
+            depth = d
+            if len(sizes_d) >= 4 and max(sizes_d.values()) <= 0.6 * len(nodes):
+                break
+    group_of = {n: _group(n, skip, depth) for n in nodes}
+    sizes: dict[str, int] = {}
+    for grp in group_of.values():
+        sizes[grp] = sizes.get(grp, 0) + 1
+    counts: dict[tuple[str, str], int] = {}
+    for a, b in g.edges:
+        if a in group_of and b in group_of and group_of[a] != group_of[b]:
+            key = (group_of[a], group_of[b])
+            counts[key] = counts.get(key, 0) + 1
+    # Order groups so that layers read top to bottom: most depended-on last.
+    depended = {grp: 0 for grp in sizes}
+    for (_, to), c in counts.items():
+        depended[to] += c
+    groups = sorted(sizes, key=lambda grp: (depended[grp], grp))
+    return {
+        "root": "/".join(common),
+        "depth": depth,
+        "groups": [{"name": grp, "files": sizes[grp]} for grp in groups],
+        "cells": [
+            {"from": a, "to": b, "count": c, "mutual": (b, a) in counts}
+            for (a, b), c in sorted(counts.items())
+        ],
+    }
+
+
+@router.get("/ownership")
+def ownership(
+    repo_id: int, path: str = Query(..., max_length=2048), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    """CODEOWNERS owners and the people who changed the file most, from git history."""
+    from aftermath.config import get_settings
+    from aftermath.graph.ownership import CODEOWNERS_PATHS, owners_for, parse_codeowners
+    from aftermath.ingest import git
+    from aftermath.ingest.scanner import ensure_clone
+
+    repo = _ready(db, repo_id)
+    rev = repo.latest_revision_id
+    clone = ensure_clone(get_settings(), repo.id)
+    codeowners: dict[str, Any] | None = None
+    for candidate in CODEOWNERS_PATHS:
+        f = db.scalar(select(File).where(File.revision_id == rev, File.path == candidate))
+        if f is None or f.excluded_reason:
+            continue
+        text = git.read_blob(clone, f.content_hash, max_bytes=200_000).decode("utf-8", "replace")
+        rule = owners_for(parse_codeowners(text), path)
+        codeowners = {
+            "file": candidate,
+            "owners": list(rule.owners) if rule else [],
+            "pattern": rule.pattern if rule else None,
+            "line": rule.line if rule else None,
+        }
+        break
+    try:
+        commits = git.log(clone, "HEAD", limit=200, path=path)
+    except git.GitError:
+        commits = []
+    authors: dict[str, dict[str, Any]] = {}
+    for c in commits:
+        a = authors.setdefault(c.author, {"name": c.author, "commits": 0, "last": c.authored_at})
+        a["commits"] += 1
+        a["last"] = max(a["last"], c.authored_at)
+    ranked = sorted(authors.values(), key=lambda a: (-a["commits"], a["name"]))
+    return {
+        "path": path,
+        "codeowners": codeowners,
+        "authors": ranked[:5],
+        "commits": len(commits),
+        "last_changed": commits[0].authored_at if commits else None,
+    }
+
+
+@router.get("/hotspots")
+def hotspots(
+    repo_id: int,
+    weeks: int = Query(12, ge=4, le=52),
+    limit: int = Query(8, ge=1, le=50),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Files that change often and that much of the codebase depends on, with weekly churn.
+
+    The window ends at the latest commit, not today, so quiet repositories still show trends.
+    """
+    from aftermath.config import get_settings
+    from aftermath.ingest import git
+    from aftermath.ingest.scanner import ensure_clone
+
+    repo = _ready(db, repo_id)
+    fg = _graph(repo)
+    try:
+        history = git.file_history(ensure_clone(get_settings(), repo.id), limit=1000)
+    except git.GitError:
+        history = []
+    if not history:
+        return {"weeks": weeks, "end": None, "files": [], "risk": []}
+    end = history[0][0]
+    week = 7 * 24 * 3600
+    start = end - weeks * week
+    series: dict[str, list[int]] = {}
+    for at, _author, paths in history:
+        if at <= start:
+            continue
+        slot = min(weeks - 1, int((at - start) // week))
+        for p in paths:
+            if p in fg.g and not fg.g.nodes[p]["is_test"]:
+                series.setdefault(p, [0] * weeks)[slot] += 1
+    scored = []
+    for p, counts in series.items():
+        churn = sum(counts)
+        importers = fg.g.in_degree(p)
+        scored.append(
+            {
+                "path": p,
+                "commits": churn,
+                "importers": importers,
+                "score": round(churn * (1 + importers) ** 0.5, 2),
+                "weekly": counts,
+            }
+        )
+    scored.sort(key=lambda r: (-r["score"], r["path"]))
+
+    # Risk of analysed changes, by week of the analysed commit's analysis.
+    risk = [{"week": i, "analyses": 0, "high": 0, "avg_score": None} for i in range(weeks)]
+    totals = [0.0] * weeks
+    analyses = db.execute(
+        select(ChangeAnalysis.created_at, ChangeAnalysis.risk_score, ChangeAnalysis.risk_level)
+        .where(ChangeAnalysis.repository_id == repo.id, ChangeAnalysis.status == "done")
+        .order_by(ChangeAnalysis.id.desc())
+        .limit(500)
+    ).all()
+    now_end = max([int(a.created_at.timestamp()) for a in analyses] + [end])
+    for created, score, level in analyses:
+        slot = weeks - 1 - int((now_end - created.timestamp()) // week)
+        if 0 <= slot < weeks:
+            risk[slot]["analyses"] += 1
+            risk[slot]["high"] += level == "high"
+            totals[slot] += score or 0
+    for i, r in enumerate(risk):
+        if r["analyses"]:
+            r["avg_score"] = round(totals[i] / r["analyses"], 1)
+    return {"weeks": weeks, "end": end, "files": scored[:limit], "risk": risk}

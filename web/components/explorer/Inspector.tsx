@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Box, Braces, FlaskConical, Package, Repeat2, X } from "lucide-react";
+import { Box, Braces, FlaskConical, Package, Repeat2, UserRound, X } from "lucide-react";
 import { type ReactNode, useState } from "react";
 import { EmptyState, Pill } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
@@ -44,6 +44,71 @@ function Section({
       </h3>
       {children}
     </section>
+  );
+}
+
+type Ownership = {
+  codeowners: { file: string; owners: string[]; pattern: string | null; line: number | null } | null;
+  authors: { name: string; commits: number; last: string }[];
+  commits: number;
+  last_changed: string | null;
+};
+
+const days = (iso: string) => {
+  const d = Math.round((Date.now() - new Date(iso).getTime()) / 86_400_000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : d < 60 ? `${d} days ago` : `${Math.round(d / 30)} months ago`;
+};
+
+/** CODEOWNERS owners for the file, and who changed it most in the fetched history. */
+function OwnershipSection({ repoId, path }: { repoId: number; path: string }) {
+  const { data, isLoading } = useQuery({
+    queryKey: ["ownership", repoId, path],
+    queryFn: () => api.get<Ownership>(`/api/repos/${repoId}/ownership?path=${encodeURIComponent(path)}`),
+    staleTime: 60_000,
+  });
+  return (
+    <Section title="Ownership" testId="inspector-ownership">
+      {isLoading || !data ? (
+        <div className="h-10 animate-pulse rounded-md bg-panel-2" />
+      ) : (
+        <>
+          {data.codeowners ? (
+            data.codeowners.owners.length ? (
+              <p className="flex flex-wrap items-baseline gap-1.5 text-[12.5px]">
+                {data.codeowners.owners.map((o) => (
+                  <span key={o} className="rounded border border-accent/30 bg-accent/10 px-1.5 py-0.5 font-mono text-[11.5px] text-accent">
+                    {o}
+                  </span>
+                ))}
+                <span className="text-[11.5px] text-faint" title={`${data.codeowners.file}, line ${data.codeowners.line}`}>
+                  from <code className="font-mono">{data.codeowners.pattern}</code>
+                </span>
+              </p>
+            ) : (
+              <p className="text-[12.5px] text-muted">No CODEOWNERS rule covers this file.</p>
+            )
+          ) : (
+            <p className="text-[12.5px] text-faint">The repository has no CODEOWNERS file.</p>
+          )}
+          {data.authors.length > 0 ? (
+            <ul className="mt-2.5 space-y-1">
+              {data.authors.map((a) => (
+                <li key={a.name} className="flex items-center gap-2 text-[12.5px]">
+                  <UserRound size={12} className="shrink-0 text-faint" />
+                  <span className="min-w-0 flex-1 truncate text-ink">{a.name}</span>
+                  <span className="font-mono text-[11.5px] text-muted tabular-nums">
+                    {a.commits} commit{a.commits === 1 ? "" : "s"}
+                  </span>
+                  <span className="w-24 text-right text-[11.5px] text-faint">{days(a.last)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-[12.5px] text-faint">No commits in the fetched history touch this file.</p>
+          )}
+        </>
+      )}
+    </Section>
   );
 }
 
@@ -231,6 +296,8 @@ export function FileInspector({
           </div>
         </Section>
       )}
+
+      <OwnershipSection repoId={repoId} path={data.path} />
 
       <Section title="Tested by" count={data.tested_by.length}>
         {data.tested_by.length ? (

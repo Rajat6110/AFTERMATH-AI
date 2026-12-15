@@ -125,6 +125,14 @@ visit after a quiet spell takes about a minute). Docs: [deployment](docs/deploy.
     `AFTERMATH_GITHUB_TOKEN` is used.
 - **Agents** (`/agents`): what each agent does, its tools and effort, average time and cost, and the
   human-review mistake rate.
+- **Explorer extras**:
+  - a **Matrix** view of dependencies between folders, ordered so the most depended-on come last,
+    with folders that depend on each other in amber; clicking a folder filters the graph to it;
+  - an **Import cycles** list;
+  - **Ownership** in the inspector: the CODEOWNERS rule that covers the file, and who changed it
+    most in the fetched history.
+- **Hotspots** on the dashboard and repository page: files that change often and that other files
+  depend on, with weekly commit sparklines, plus change analyses per week with high risk marked.
 - **Metrics** (`/metrics`): scan, analysis and investigation timings (median and 90th
   percentile), failure rates, AI cost, sandbox verdicts, the human mistake rate, and benchmark
   scores. The benchmark tests record their own numbers; `benchmarks/collect.py` refreshes them.
