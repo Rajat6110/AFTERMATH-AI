@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 
 from aftermath.config import get_settings
+from aftermath.impact.engine import run_analysis
 from aftermath.ingest.scanner import run_scan
 
 log = logging.getLogger(__name__)
@@ -38,14 +40,21 @@ async def _arq_enqueue(function: str, *args: object) -> None:
         await redis.aclose()
 
 
-def enqueue_scan(run_id: int) -> None:
-    backend = get_settings().job_backend
-    if backend == "arq":
-        asyncio.run(_arq_enqueue("scan_repository", run_id))
+def _enqueue(arq_function: str, inline: Callable[[int], None], job_id: int) -> None:
+    if get_settings().job_backend == "arq":
+        asyncio.run(_arq_enqueue(arq_function, job_id))
         return
-    fut = _inline_pool().submit(run_scan, run_id)
+    fut = _inline_pool().submit(inline, job_id)
     _inflight.append(fut)
     _inflight[:] = [f for f in _inflight if not f.done()]
+
+
+def enqueue_scan(run_id: int) -> None:
+    _enqueue("scan_repository", run_scan, run_id)
+
+
+def enqueue_analysis(analysis_id: int) -> None:
+    _enqueue("analyze_change", run_analysis, analysis_id)
 
 
 def wait_for_inline_jobs(timeout: float = 120) -> None:

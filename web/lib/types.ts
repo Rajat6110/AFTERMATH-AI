@@ -75,6 +75,7 @@ export interface Repo {
   last_scanned_at: string | null;
   latest_revision: Revision | null;
   latest_run: Run | null;
+  latest_analysis?: AnalysisBrief | null;
 }
 
 export interface FileEntry {
@@ -258,4 +259,181 @@ export interface SymbolDetail extends SymbolHit {
   docstring: string | null;
   callers: EdgeRow[];
   callees: EdgeRow[];
+}
+
+// ── Phase 3: change analysis ─────────────────────────────────────────────────
+
+export type AnalysisKind = "commit" | "compare" | "pr" | "diff";
+export type RiskLevel = "low" | "medium" | "high";
+export type ChangeKind =
+  | "added"
+  | "removed"
+  | "renamed"
+  | "signature_changed"
+  | "body_changed"
+  | "moved"
+  | "cosmetic";
+
+export interface ChangedFile {
+  path: string;
+  old_path: string | null;
+  status: "added" | "deleted" | "renamed" | "modified";
+  additions: number;
+  deletions: number;
+  language: string | null;
+  analysed: boolean;
+  note: string | null;
+}
+
+export interface RiskFactor {
+  key: string;
+  name: string;
+  points: number;
+  max: number;
+  value: string | number | null;
+  detail: string;
+}
+
+export interface AnalysisSummary {
+  direct?: number;
+  transitive?: number;
+  affected_files?: number;
+  affected_tests?: number;
+  recommended_tests?: number;
+  changed_symbols?: number;
+  seeds?: number;
+  by_depth?: Record<string, number>;
+  max_depth?: number;
+  graph_revision?: string | null;
+  truncated?: boolean;
+  warnings?: string[];
+  parse_failed?: string[];
+}
+
+export interface AnalysisBrief {
+  id: number;
+  repository_id: number;
+  kind: AnalysisKind;
+  title: string | null;
+  base_ref: string | null;
+  head_ref: string | null;
+  base_sha: string | null;
+  head_sha: string | null;
+  pr_number: number | null;
+  status: RunStatus;
+  stage: string;
+  error: string | null;
+  files_changed: number;
+  additions: number;
+  deletions: number;
+  risk_level: RiskLevel | null;
+  risk_score: number | null;
+  summary: AnalysisSummary;
+  created_at: string;
+  completed_at: string | null;
+  duration_ms: number | null;
+  repository_name: string | null;
+}
+
+export interface ChangedSymbol {
+  id: number;
+  symbol_id: number | null;
+  path: string;
+  qualified_name: string;
+  kind: string;
+  change_kind: ChangeKind;
+  old_path: string | null;
+  old_name: string | null;
+  old_signature: string | null;
+  new_signature: string | null;
+  old_start: number | null;
+  old_end: number | null;
+  new_start: number | null;
+  new_end: number | null;
+  is_public: boolean;
+  dependants: number;
+}
+
+export interface EvidenceStep {
+  from: string;
+  to: string | null;
+  via: "imports" | "calls" | "inherits" | "subclass" | "uses-class" | null;
+  confidence: string;
+  path: string;
+  line: number | null;
+  evidence: string | null;
+  inferred: boolean;
+}
+
+export interface Finding {
+  id: number;
+  path: string;
+  depth: number;
+  is_test: boolean;
+  confirmed: boolean;
+  severity: "breaking" | "direct" | "transitive";
+  explanation: string;
+  evidence: EvidenceStep[];
+  symbols: string[];
+}
+
+export interface TestPick {
+  id: number;
+  test_path: string;
+  kind: string;
+  rationale: string;
+  depth: number;
+  rank: number;
+  status: string;
+}
+
+export interface AnalysisDetail extends AnalysisBrief {
+  files: ChangedFile[];
+  risk_factors: RiskFactor[];
+  diff_truncated: boolean;
+  changed_symbols: ChangedSymbol[];
+  findings: Finding[];
+  tests: TestPick[];
+}
+
+export interface DiffHunk {
+  old_start: number;
+  old_len: number;
+  new_start: number;
+  new_len: number;
+  section: string;
+  lines: string[];
+}
+
+export interface DiffFile {
+  path: string;
+  old_path: string | null;
+  status: ChangedFile["status"];
+  binary: boolean;
+  hidden: string | null;
+  hunks: DiffHunk[];
+}
+
+export interface AnalysisDiff {
+  truncated: boolean;
+  files: DiffFile[];
+}
+
+export interface AnalysisCone {
+  analysis_id: number;
+  repository_id: number;
+  title: string | null;
+  risk_level: RiskLevel | null;
+  seeds: string[];
+  affected: { path: string; depth: number; confirmed: boolean; is_test: boolean }[];
+}
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  author: string | null;
+  head: string;
+  base: string;
+  updated_at: string;
+  draft: boolean;
 }

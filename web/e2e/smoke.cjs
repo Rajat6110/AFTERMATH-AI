@@ -1,4 +1,4 @@
-/* End-to-end smoke test: Phase 1 ingestion and Phase 2 dependency explorer.
+/* End-to-end smoke test: Phase 1 ingestion, Phase 2 dependency explorer, Phase 3 change analysis.
  * Needs the API (with a worker) on :8000 and the web app on :3000, and network access to GitHub.
  * Usage: node e2e/smoke.cjs [screenshotDir]
  */
@@ -8,6 +8,22 @@ const fs = require("fs");
 const BASE = process.env.WEB_URL ?? "http://localhost:3000";
 const OUT = process.argv[2] ?? "test-results";
 const REPO = process.env.E2E_REPO ?? "pallets/itsdangerous";
+
+/** A one-hunk unified diff replacing the first line of `text` that contains `find`. */
+function lineDiff(path, text, find, replace) {
+  const lines = text.split("\n");
+  const i = lines.findIndex((l) => l.includes(find));
+  if (i < 0) throw new Error(`"${find}" not found in ${path}`);
+  const lo = Math.max(0, i - 3);
+  const hi = Math.min(lines.length, i + 4);
+  const body = [];
+  for (let k = lo; k < hi; k++) {
+    if (k === i) body.push(`-${lines[k]}`, `+${lines[k].replace(find, replace)}`);
+    else body.push(` ${lines[k]}`);
+  }
+  const n = hi - lo;
+  return `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -${lo + 1},${n} +${lo + 1},${n} @@\n${body.join("\n")}\n`;
+}
 
 function check(cond, msg) {
   if (!cond) throw new Error(`FAILED: ${msg}`);
@@ -119,10 +135,59 @@ function check(cond, msg) {
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${OUT}/p2-symbols.png` });
 
+  // Phase 3: change analysis of a pasted diff.
+  const repoId = Number(new URL(page.url()).searchParams.get("repo"));
+  const exc = await (await fetch(`${BASE}/api/repos/${repoId}/file?path=src/itsdangerous/exc.py`)).json();
+  const diff = lineDiff("src/itsdangerous/exc.py", exc.content, "super().__init__(message)", "super().__init__(str(message))");
+
+  await page.goto(`${BASE}/changes`);
+  await page.getByRole("heading", { name: "Change analysis" }).waitFor();
+  await page.getByLabel("Repository").selectOption(String(repoId));
+  await page.locator('[data-testid="commit-presets"] button').first().waitFor({ timeout: 10000 });
+  check(true, "change picker offers recent commits");
+  await page.getByRole("tab", { name: "Paste diff" }).click();
+  await page.getByLabel("Unified diff").fill(diff);
+  await page.getByLabel("Title").fill("Coerce BadData messages to str");
+  await page.screenshot({ path: `${OUT}/p3-picker.png` });
+  await page.getByRole("button", { name: "Analyse diff" }).click();
+  await page.waitForURL(/\/changes\/\d+$/);
+  await page.getByTestId("analysis-title").getByText("Coerce BadData messages to str").waitFor();
+  await page.locator('[data-testid="changed-symbols"]').getByText("BadData.__init__").waitFor({ timeout: 60000 });
+  check(true, "analysis finds the changed method BadData.__init__");
+  const findings = page.locator('[data-testid="finding"]');
+  await findings.first().waitFor();
+  check((await findings.count()) >= 3, `blast radius lists affected files (${await findings.count()})`);
+  await findings.first().locator("button").first().click();
+  await page.locator('[data-testid="evidence-chain"]').first().waitFor();
+  check(true, "an affected file expands into its evidence chain");
+  check((await page.locator('[data-testid="risk-factors"] li').count()) === 6, "risk score lists its six factors");
+  await page.locator('[data-testid="recommended-tests"] li').first().waitFor();
+  check(true, "recommended tests are listed with a pytest command");
+  await page.screenshot({ path: `${OUT}/p3-analysis.png`, fullPage: true });
+
+  await page.getByRole("tab", { name: "split" }).click();
+  await page.getByText("str(message)").first().waitFor();
+  check(true, "diff renders side by side");
+
+  await page.getByRole("link", { name: /Show on graph/ }).click();
+  await page.waitForURL(/analysis=\d+/);
+  await page.getByTestId("blast-banner").getByText("affected").waitFor({ timeout: 30000 });
+  await page.getByText("Blast cone").waitFor();
+  await page.waitForFunction(() => !document.body.innerText.includes("Laying out"), null, { timeout: 30000 });
+  check(true, "explorer overlays the blast cone");
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: `${OUT}/p3-explorer.png` });
+
+  await page.goto(`${BASE}/`);
+  await page.getByRole("heading", { name: "Recent change analyses" }).waitFor();
+  check(true, "overview lists recent change analyses");
+
   // Audit log.
   await page.goto(`${BASE}/audit`);
   await page.getByText("repo.scan.completed").first().waitFor({ timeout: 10000 });
   check(true, "audit log records the completed scan");
+  await page.getByText("change.analysis.completed").first().waitFor({ timeout: 10000 });
+  check(true, "audit log records the completed analysis");
 
   await page.goto(`${BASE}/settings`);
   await page.getByText("Never read").waitFor();
@@ -132,7 +197,7 @@ function check(cond, msg) {
   const real = errors.filter((e) => !e.includes("favicon") && !e.includes("status of 422"));
   check(real.length === 0, `no browser errors (${real.join(" | ")})`);
   await browser.close();
-  console.log("Smoke test passed (phases 1 and 2)");
+  console.log("Smoke test passed (phases 1, 2 and 3)");
 })().catch((e) => {
   console.error(e);
   process.exit(1);

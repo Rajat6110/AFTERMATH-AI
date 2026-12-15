@@ -32,6 +32,11 @@ class Settings(BaseSettings):
     max_file_bytes: int = 1_000_000
     max_files: int = 50_000
 
+    # Change impact
+    impact_max_depth: int = 3  # how many dependency hops the blast cone follows
+    # Test selection follows the cone further: a missed test costs more than an extra one.
+    impact_test_depth: int = 8
+
     # HTTP
     cors_origins: list[str] = ["http://localhost:3000"]
 

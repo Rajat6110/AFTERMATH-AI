@@ -1,12 +1,14 @@
 "use client";
 
 import { LayoutGrid, Plus, Search } from "lucide-react";
+import Link from "next/link";
 import { useMemo, useState } from "react";
+import { AnalysisList } from "@/components/changes/AnalysisList";
 import { ConnectDialog } from "@/components/repos/ConnectDialog";
 import { RepoCard } from "@/components/repos/RepoCard";
 import { Button, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { compact } from "@/lib/format";
-import { useOverview, useRepos } from "@/lib/hooks";
+import { useAnalyses, useOverview, useRepos } from "@/lib/hooks";
 import type { Repo } from "@/lib/types";
 
 type Sort = "recent" | "name" | "size";
@@ -23,6 +25,7 @@ export default function OverviewPage() {
   const [sort, setSort] = useState<Sort>("recent");
   const repos = useRepos();
   const overview = useOverview();
+  const analyses = useAnalyses(undefined, 4);
 
   const list = useMemo(
     () =>
@@ -65,6 +68,18 @@ export default function OverviewPage() {
             </div>
           ))}
         </dl>
+      )}
+
+      {(analyses.data?.length ?? 0) > 0 && (
+        <section className="mb-6 rounded-xl border border-line bg-panel" aria-label="Recent change analyses">
+          <header className="flex items-baseline justify-between border-b border-line px-4 py-3">
+            <h2 className="text-[14px] font-semibold text-ink">Recent change analyses</h2>
+            <Link href="/changes" className="text-[12.5px] text-accent hover:underline">
+              Analyse a change
+            </Link>
+          </header>
+          <AnalysisList items={analyses.data!.slice(0, 4)} />
+        </section>
       )}
 
       {repos.isError ? (

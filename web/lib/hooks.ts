@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { api } from "./api";
-import type { Health, Overview, Repo } from "./types";
+import type { AnalysisBrief, AnalysisDetail, Health, Overview, Repo } from "./types";
 
 const isActive = (r: Repo) =>
   r.latest_run?.status === "queued" || r.latest_run?.status === "running";
@@ -37,5 +37,26 @@ export function useHealth() {
     queryFn: () => api.get<Health>("/api/health"),
     refetchInterval: 10_000,
     retry: 0,
+  });
+}
+
+const analysisActive = (a: { status: string } | undefined) =>
+  a?.status === "queued" || a?.status === "running";
+
+export function useAnalyses(repoId?: number, limit = 50) {
+  return useQuery({
+    queryKey: ["analyses", repoId ?? "all", limit],
+    queryFn: () =>
+      api.get<AnalysisBrief[]>(repoId ? `/api/repos/${repoId}/analyses` : `/api/analyses?limit=${limit}`),
+    refetchInterval: (q) => ((q.state.data ?? []).some(analysisActive) ? 1000 : 20_000),
+  });
+}
+
+export function useAnalysis(id: number) {
+  return useQuery({
+    queryKey: ["analysis", id],
+    queryFn: () => api.get<AnalysisDetail>(`/api/analyses/${id}`),
+    refetchInterval: (q) => (analysisActive(q.state.data) ? 800 : false),
+    enabled: id > 0,
   });
 }

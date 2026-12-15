@@ -12,4 +12,6 @@ export const GRAPH_COLORS = {
   edge: "#223142",
   edgeDim: "#111821",
   label: "#c3ceda",
+  seed: "#f87171",
+  blast: "#fb923c",
 } as const;

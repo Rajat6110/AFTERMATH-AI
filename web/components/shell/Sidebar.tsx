@@ -20,7 +20,7 @@ type Item = { href: string; label: string; icon: typeof LayoutGrid; phase?: numb
 const WORKSPACE: Item[] = [
   { href: "/", label: "Overview", icon: LayoutGrid },
   { href: "/explorer", label: "Explorer", icon: Waypoints },
-  { href: "/changes", label: "Changes", icon: GitCompareArrows, phase: 3 },
+  { href: "/changes", label: "Changes", icon: GitCompareArrows },
   { href: "/investigations", label: "Investigations", icon: Sparkles, phase: 4 },
   { href: "/tests", label: "Tests", icon: FlaskConical, phase: 4 },
 ];
@@ -95,7 +95,7 @@ export function Sidebar() {
           </div>
         </div>
       </nav>
-      <p className="border-t border-line px-5 py-4 font-mono text-[11px] text-faint">v0.2 · phase 2</p>
+      <p className="border-t border-line px-5 py-4 font-mono text-[11px] text-faint">v0.3 · phase 3</p>
     </aside>
   );
 }

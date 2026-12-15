@@ -308,10 +308,26 @@ base main ← head feat/links · 6 files · +214 −97        [ Investigate with
 - Dashboard cards now show real **Risk** and **Deps** numbers + a "Recent analyses" strip.
 
 ### Exit criteria
-- [ ] On the benchmark set (commits with known regressions/affected modules), **recall of affected modules ≥ 85%** at depth ≤ 3.
-- [ ] Every affected file shows *why* (evidence path from seed).
-- [ ] Risk shows its factors; no opaque scores.
-- [ ] Analysis of a 50-file diff on a 2k-file repo finishes in < 20 s.
+- [x] On the benchmark set (commits with known regressions/affected modules), **recall of affected modules ≥ 85%** at depth ≤ 3. Two measurements:
+  - **Hand-labelled scenarios.** `benchmarks/python_shop/changes.json` has 9 changes: body, signature, method, rename, deleted module, move, base class, new function, cosmetic only. Recall is **1.00** and precision **0.97**. The one extra file is an *inferred* class-level link. This runs in CI and fails below 85%.
+  - **Mutation run.** `benchmarks/mutation_recall.py` breaks one function at a time and runs the real test suite. On Aftermath's own backend (40 random functions, seed 2026), **97.3%** of the test files that failed were recommended (73 of 75). That sample was held out: the rules were tuned on a different one (seed 7, 1.00 after tuning; 0.38 before). Running third-party test suites (click, itsdangerous) was not allowed in this environment, so there is no outside mutation number yet.
+- [x] Every affected file shows *why*: the chain from the changed symbol, with the file:line and source text of every link. Inferred links are labelled.
+- [x] Risk shows its factors: six factors with points, maximum and a one-line reason each.
+- [x] Analysis of a 50-file diff on a 2k-file repo finishes in < 20 s. Django (2,944 files), comparing two commits 20 apart: 59 files with 47 Python, **5.4 s**. A 100-Python-file diff takes 7.6 s.
+
+What the measurements changed in the engine:
+- **pytest fixtures are dependencies.** A test that takes `client` depends on the `client` fixture in the nearest `conftest.py`.
+- **Decorator registration counts as use.** A module-level function under `@router.get` or `@app.route` is used by its module at import time.
+- **Constructors reach callers.** `__init__`, `__new__` and `__post_init__` reach every caller of the class.
+- **Depth counts files, not symbols.**
+- **Test selection follows the cone 8 files deep.** The affected-files list stops at 3.
+
+**Status: done.** Not built yet; moved to later phases:
+- References that are not calls (`default=utcnow`, `handlers = {"x": fn}`, `router` attributes) are not edges. This caused the one held-out miss.
+- Dependencies always come from the latest scanned revision; analysing an older commit says so in a warning rather than re-scanning its base.
+- No mutation recall measured on a third-party repository yet.
+- File tree with folders in the diff view (it is a flat list with status letters).
+- "Investigate with AI" (Phase 4).
 
 ---
 

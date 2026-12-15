@@ -2,18 +2,21 @@
 
 import { useQuery } from "@tanstack/react-query";
 import clsx from "clsx";
-import { Flame, Repeat2, Search, Waypoints, X } from "lucide-react";
+import { Flame, Repeat2, Search, Waypoints, X, Zap } from "lucide-react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import { BlastADiff } from "@/components/changes/BlastADiff";
+import { analysisTitle, RiskChip } from "@/components/changes/meta";
 import { GRAPH_COLORS } from "@/components/explorer/colors";
+import type { BlastOverlay } from "@/components/explorer/GraphCanvas";
 import { FileInspector, NothingSelected, type OpenCode, SymbolInspector } from "@/components/explorer/Inspector";
 import { FilePreview } from "@/components/repos/FilePreview";
-import { Button, Card, EmptyState, PageHeader, StatRow } from "@/components/ui/primitives";
+import { Button, Card, EmptyState, PageHeader, Spinner, StatRow } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
-import { useRepos } from "@/lib/hooks";
-import type { GraphLevel, GraphView, HotFile, Repo, RepoHealth, SymbolHit } from "@/lib/types";
+import { useAnalysis, useRepos } from "@/lib/hooks";
+import type { AnalysisCone, GraphLevel, GraphView, HotFile, Repo, RepoHealth, SymbolHit } from "@/lib/types";
 
 // WebGL only exists in the browser.
 const GraphCanvas = dynamic(() => import("@/components/explorer/GraphCanvas"), {
@@ -59,15 +62,22 @@ function HealthDial({ score }: { score: number }) {
   );
 }
 
-function Legend({ level }: { level: GraphLevel }) {
-  const items = [
+function Legend({ level, blast }: { level: GraphLevel; blast: boolean }) {
+  const items = blast
+    ? [
+        { color: GRAPH_COLORS.seed, label: "Changed" },
+        { color: GRAPH_COLORS.blast, label: "Blast cone" },
+        { color: GRAPH_COLORS.blast, label: "Reaches", line: true },
+        { color: GRAPH_COLORS.selected, label: "Selected" },
+      ]
+    : [
     { color: GRAPH_COLORS.hot, label: level === "file" ? "Hot file" : "Hot symbol" },
     { color: GRAPH_COLORS.selected, label: "Selected" },
     { color: GRAPH_COLORS.importedBy, label: level === "file" ? "Imported by" : "Used by", line: true },
     { color: GRAPH_COLORS.imports, label: level === "file" ? "Imports" : "Uses", line: true },
     { color: GRAPH_COLORS.cycle, label: "Import cycle" },
     { color: GRAPH_COLORS.test, label: "Test file" },
-  ].filter((i) => level === "file" || i.color !== GRAPH_COLORS.cycle);
+      ].filter((i) => level === "file" || i.color !== GRAPH_COLORS.cycle);
   return (
     <div className="pointer-events-none absolute top-3 left-3 flex flex-wrap gap-x-3.5 gap-y-1 rounded-lg border border-line bg-panel/85 px-3 py-2 backdrop-blur">
       {items.map((i) => (
@@ -92,6 +102,9 @@ function Explorer() {
   const repo: Repo | undefined = ready.find((r) => r.id === repoId);
   const level: GraphLevel = params.get("level") === "symbol" ? "symbol" : "file";
   const selected = params.get("node");
+  const analysisId = Number(params.get("analysis")) || 0;
+  const analysis = useAnalysis(analysisId);
+  const overlayReady = analysis.data?.status === "done" && analysis.data.repository_id === repoId;
 
   const [limit, setLimit] = useState(300);
   const [includeTests, setIncludeTests] = useState(true);
@@ -114,12 +127,30 @@ function Explorer() {
 
   const revId = repo?.latest_revision?.id;
   const graph = useQuery({
-    queryKey: ["graph", repoId, revId, level, limit, includeTests],
+    queryKey: ["graph", repoId, revId, level, limit, includeTests, overlayReady ? analysisId : 0],
     queryFn: () =>
-      api.get<GraphView>(`/api/repos/${repoId}/graph?level=${level}&max=${limit}&include_tests=${includeTests}`),
-    enabled: !!revId,
+      api.get<GraphView>(
+        `/api/repos/${repoId}/graph?level=${level}&max=${limit}&include_tests=${includeTests}` +
+          (overlayReady && level === "file" ? `&analysis=${analysisId}` : ""),
+      ),
+    // With an analysis in the URL, wait for it so the graph is fetched once, with its cone.
+    enabled: !!revId && (!analysisId || !analysis.isLoading),
     staleTime: Infinity,
   });
+  const cone = useQuery({
+    queryKey: ["cone", analysisId],
+    queryFn: () => api.get<AnalysisCone>(`/api/analyses/${analysisId}/cone`),
+    enabled: overlayReady,
+    staleTime: Infinity,
+  });
+  const blast: BlastOverlay | null = useMemo(() => {
+    if (!cone.data || level !== "file") return null;
+    return {
+      seeds: new Set(cone.data.seeds),
+      // Files reached only through inferred links are drawn one shade fainter.
+      depth: new Map(cone.data.affected.map((f) => [f.path, f.depth + (f.confirmed ? 0 : 1)])),
+    };
+  }, [cone.data, level]);
   const health = useQuery({
     queryKey: ["repo-health", repoId, revId],
     queryFn: () => api.get<RepoHealth>(`/api/repos/${repoId}/health`),
@@ -400,8 +431,39 @@ function Explorer() {
                 showCycles={showCycles}
                 query={query}
                 focusTick={focusTick}
+                blast={blast}
               />
-              <Legend level={level} />
+              <Legend level={level} blast={!!blast} />
+              {analysisId > 0 && (
+                <div
+                  className="absolute right-16 bottom-3 left-3 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border border-blast/40 bg-panel/90 px-3 py-2 backdrop-blur md:left-auto md:max-w-[520px]"
+                  data-testid="blast-banner"
+                >
+                  <Zap size={14} className="shrink-0 text-blast" />
+                  {!analysis.data || analysis.data.status === "queued" || analysis.data.status === "running" ? (
+                    <span className="flex items-center gap-2 text-[12.5px] text-muted">
+                      <Spinner className="text-blast" /> Analysing the change…
+                    </span>
+                  ) : analysis.data.status === "failed" ? (
+                    <span className="text-[12.5px] text-seed">The analysis failed: {analysis.data.error}</span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink">{analysisTitle(analysis.data)}</span>
+                      <RiskChip level={analysis.data.risk_level} />
+                      <span className="text-[12px] text-muted">
+                        <span className="font-mono text-blast">{cone.data?.affected.length ?? 0}</span> affected
+                        {level !== "file" && " · switch to Files to see the cone"}
+                      </span>
+                      <Link href={`/changes/${analysisId}`} className="text-[12px] text-accent hover:underline">
+                        Details
+                      </Link>
+                    </>
+                  )}
+                  <button onClick={() => setParams({ analysis: null })} aria-label="Clear the blast cone" className="text-faint hover:text-ink">
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -409,7 +471,9 @@ function Explorer() {
         {/* Right: inspector */}
         <aside className="min-h-0 overflow-y-auto rounded-xl border border-line bg-panel" aria-label="Inspector">
           {!selected ? (
-            <NothingSelected level={level} />
+            <NothingSelected level={level}>
+              <BlastADiff repoId={repoId} onOverlay={(id) => setParams({ analysis: String(id), node: null, level: null })} />
+            </NothingSelected>
           ) : level === "file" ? (
             <FileInspector
               key={selected}

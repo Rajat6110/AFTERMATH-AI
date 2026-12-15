@@ -11,6 +11,7 @@ from typing import Any
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     DateTime,
     ForeignKey,
     Index,
@@ -66,6 +67,9 @@ class Repository(Base):
         passive_deletes=True,
     )
     runs: Mapped[list[AnalysisRun]] = relationship(
+        back_populates="repository", cascade="all, delete-orphan", passive_deletes=True
+    )
+    analyses: Mapped[list[ChangeAnalysis]] = relationship(
         back_populates="repository", cascade="all, delete-orphan", passive_deletes=True
     )
 
@@ -200,3 +204,103 @@ class DependencyEdge(Base):
     evidence: Mapped[str] = mapped_column(Text)  # the source line that creates the dependency
     # False for imports inside functions or `if TYPE_CHECKING:` (they cannot form import cycles)
     runtime: Mapped[bool] = mapped_column(default=True)
+
+
+# ── Phase 3: change impact ─────────────────────────────────────────────────────────────
+
+
+class ChangeAnalysis(Base):
+    """One change (commit, branch comparison, pull request or pasted diff) and its impact."""
+
+    __tablename__ = "change_analysis"
+    __table_args__ = (Index("ix_change_analysis_repo", "repository_id", "created_at"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    repository_id: Mapped[int] = mapped_column(ForeignKey("repository.id", ondelete="CASCADE"))
+    # The scanned revision whose dependency graph the blast cone was computed on.
+    revision_id: Mapped[int | None] = mapped_column(ForeignKey("revision.id", ondelete="SET NULL"))
+    kind: Mapped[str] = mapped_column(String(16))  # commit | compare | pr | diff
+    title: Mapped[str | None] = mapped_column(String(512))
+    base_ref: Mapped[str | None] = mapped_column(String(255))
+    head_ref: Mapped[str | None] = mapped_column(String(255))
+    base_sha: Mapped[str | None] = mapped_column(String(64))
+    head_sha: Mapped[str | None] = mapped_column(String(64))
+    pr_number: Mapped[int | None] = mapped_column(Integer)
+    status: Mapped[str] = mapped_column(String(16), default="queued")  # queued|running|done|failed
+    stage: Mapped[str] = mapped_column(String(32), default="queued")
+    error: Mapped[str | None] = mapped_column(Text)
+    diff_text: Mapped[str | None] = mapped_column(Text)
+    diff_truncated: Mapped[bool] = mapped_column(Boolean, default=False)
+    files: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    files_changed: Mapped[int] = mapped_column(Integer, default=0)
+    additions: Mapped[int] = mapped_column(Integer, default=0)
+    deletions: Mapped[int] = mapped_column(Integer, default=0)
+    risk_level: Mapped[str | None] = mapped_column(String(16))  # low | medium | high
+    risk_score: Mapped[int | None] = mapped_column(Integer)
+    risk_factors: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    summary: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    duration_ms: Mapped[int | None] = mapped_column(Integer)
+
+    repository: Mapped[Repository] = relationship(back_populates="analyses")
+
+
+class ChangedSymbol(Base):
+    __tablename__ = "changed_symbol"
+    __table_args__ = (Index("ix_changed_symbol_analysis", "analysis_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("change_analysis.id", ondelete="CASCADE"))
+    symbol_id: Mapped[int | None] = mapped_column(ForeignKey("symbol.id", ondelete="SET NULL"))
+    path: Mapped[str] = mapped_column(String(2048))
+    qualified_name: Mapped[str] = mapped_column(String(1024))  # relative to the module; "" = module
+    kind: Mapped[str] = mapped_column(String(32))  # module | class | function | method
+    # added | removed | renamed | signature_changed | body_changed | moved
+    change_kind: Mapped[str] = mapped_column(String(32))
+    old_path: Mapped[str | None] = mapped_column(String(2048))
+    old_name: Mapped[str | None] = mapped_column(String(1024))
+    old_signature: Mapped[str | None] = mapped_column(Text)
+    new_signature: Mapped[str | None] = mapped_column(Text)
+    old_start: Mapped[int | None] = mapped_column(Integer)
+    old_end: Mapped[int | None] = mapped_column(Integer)
+    new_start: Mapped[int | None] = mapped_column(Integer)
+    new_end: Mapped[int | None] = mapped_column(Integer)
+    is_public: Mapped[bool] = mapped_column(Boolean, default=True)
+    dependants: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ImpactFinding(Base):
+    """A file inside the blast cone, with the shortest evidence chain that reaches it."""
+
+    __tablename__ = "impact_finding"
+    __table_args__ = (Index("ix_impact_finding_analysis", "analysis_id", "depth"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("change_analysis.id", ondelete="CASCADE"))
+    path: Mapped[str] = mapped_column(String(2048))
+    depth: Mapped[int] = mapped_column(Integer)  # 1 = direct, 2+ = transitive
+    is_test: Mapped[bool] = mapped_column(Boolean, default=False)
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=True)  # False = inferred
+    severity: Mapped[str] = mapped_column(String(16))  # breaking | direct | transitive
+    explanation: Mapped[str] = mapped_column(Text)
+    evidence: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list)
+    symbols: Mapped[list[str]] = mapped_column(JSON, default=list)  # affected symbols in file
+    source: Mapped[str] = mapped_column(String(16), default="rules")  # rules | agent
+    verified: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class TestRecommendation(Base):
+    __test__ = False  # not a pytest class
+    __tablename__ = "test_recommendation"
+    __table_args__ = (Index("ix_test_recommendation_analysis", "analysis_id"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    analysis_id: Mapped[int] = mapped_column(ForeignKey("change_analysis.id", ondelete="CASCADE"))
+    test_path: Mapped[str] = mapped_column(String(2048))
+    kind: Mapped[str] = mapped_column(String(16), default="existing")  # existing | generated
+    rationale: Mapped[str] = mapped_column(Text)
+    depth: Mapped[int] = mapped_column(Integer, default=1)
+    rank: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="recommended")

@@ -268,8 +268,13 @@ def health_score(
 
 
 def file_graph_view(
-    fg: FileGraph, max_nodes: int = 300, include_tests: bool = True, folder: str | None = None
+    fg: FileGraph,
+    max_nodes: int = 300,
+    include_tests: bool = True,
+    folder: str | None = None,
+    pinned: set[str] | None = None,
 ) -> dict[str, Any]:
+    """The top ``max_nodes`` files by connectivity, plus any ``pinned`` file in the graph."""
     g = fg.g
     nodes = [
         n
@@ -278,7 +283,7 @@ def file_graph_view(
         and (not folder or n == folder or n.startswith(folder.rstrip("/") + "/"))
     ]
     nodes.sort(key=lambda n: (-(g.in_degree(n) + g.out_degree(n)), -fg.pagerank.get(n, 0), n))
-    shown = set(nodes[:max_nodes])
+    shown = set(nodes[:max_nodes]) | {n for n in pinned or () if n in g}
     max_in = max((g.in_degree(n) for n in shown), default=0) or 1
     hot_cut = sorted((g.in_degree(n) for n in shown), reverse=True)[: max(1, len(shown) // 10)]
     hot_min = max(2, hot_cut[-1] if hot_cut else 2)

@@ -16,6 +16,7 @@ Every edge stores the source line that creates it, so the UI can always show *wh
 from __future__ import annotations
 
 import logging
+import posixpath
 import re
 import time
 from collections import Counter, defaultdict
@@ -279,6 +280,46 @@ class _Resolver:
                 self._reference(path, ref, "calls")
             for ref in pf.bases:
                 self._reference(path, ref, "inherits")
+            for ref in pf.registrations:
+                # The decorator receives the function when the module is imported.
+                self._edge(path, path, "", ref.target, None, "calls", "medium", ref.line)
+
+    def add_fixture_edges(self) -> None:
+        """pytest injects fixtures by parameter name: link each test (and fixture) to them.
+
+        A fixture is looked up the way pytest does: the same file first, then ``conftest.py``
+        in the file's directory and each parent directory.
+        """
+        fixtures: dict[str, dict[str, str]] = {}
+        for path, pf in self.parsed.items():
+            found = {s.name: s.qualname for s in pf.symbols if s.is_fixture and not s.parent}
+            if found:
+                fixtures[path] = found
+
+        def lookup(path: str, name: str) -> tuple[str, str] | None:
+            if name in fixtures.get(path, {}):
+                return path, fixtures[path][name]
+            d = posixpath.dirname(path)
+            while True:
+                conftest = posixpath.join(d, "conftest.py") if d else "conftest.py"
+                if name in fixtures.get(conftest, {}):
+                    return conftest, fixtures[conftest][name]
+                if not d:
+                    return None
+                d = posixpath.dirname(d)
+
+        for path, pf in self.parsed.items():
+            if not (is_test_path(path) or path in fixtures):
+                continue
+            for s in pf.symbols:
+                if not (s.is_fixture or s.name.startswith("test")) or s.kind == "class":
+                    continue
+                for name in s.params:
+                    hit = lookup(path, name)
+                    if hit and hit != (path, s.qualname):
+                        self._edge(
+                            path, hit[0], s.qualname, hit[1], None, "calls", "high", s.start_line
+                        )
 
     def _enclosing_class(self, path: str, scope: str) -> str | None:
         parts = scope.split(".") if scope else []
@@ -451,6 +492,7 @@ def analyze_revision(revision_id: int, repo_dir: Path, progress=None) -> dict[st
     resolver.bind_imports()
     resolver.resolve_reexports()
     resolver.resolve_references()
+    resolver.add_fixture_edges()
     resolver.add_test_edges()
 
     with session_scope() as s:

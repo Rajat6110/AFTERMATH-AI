@@ -12,6 +12,9 @@ import { Pill, ProgressBar } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { compact, timeAgo } from "@/lib/format";
 import type { Commit, Repo } from "@/lib/types";
+import { analysisTitle } from "@/components/changes/meta";
+
+const RISK_TEXT: Record<string, string> = { high: "text-seed", medium: "text-warn", low: "text-ok", none: "font-mono text-faint" };
 
 export function RepoStatus({ repo }: { repo: Repo }) {
   const run = repo.latest_run;
@@ -111,17 +114,23 @@ export function RepoCard({ repo }: { repo: Repo }) {
           </div>
         )}
 
-        <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-line pt-3">
+        <dl className="mt-4 grid grid-cols-4 gap-2 border-t border-line pt-3">
           {[
             ["Files", compact(s.file_count)],
             ["Lines", compact(s.loc)],
-            ["Excluded", compact(s.excluded_count)],
+            ["Deps", compact(s.graph?.edges)],
           ].map(([k, v]) => (
             <div key={k}>
               <dt className="text-[11px] text-faint">{k}</dt>
               <dd className="font-mono text-sm text-ink tabular-nums">{v}</dd>
             </div>
           ))}
+          <div title={repo.latest_analysis ? `Last analysed change: ${analysisTitle(repo.latest_analysis)}` : "No change analysed yet"}>
+            <dt className="text-[11px] text-faint">Last risk</dt>
+            <dd className={clsx("text-sm font-medium capitalize", RISK_TEXT[repo.latest_analysis?.risk_level ?? "none"])}>
+              {repo.latest_analysis?.risk_level ?? "—"}
+            </dd>
+          </div>
         </dl>
 
         <div className="mt-auto flex items-center justify-between pt-4">
