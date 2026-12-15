@@ -37,6 +37,7 @@ from aftermath.db.session import session_scope
 from aftermath.ingest import git
 from aftermath.ingest.filters import is_secret_path
 from aftermath.ingest.scanner import repo_path
+from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
 
@@ -286,7 +287,8 @@ def run_test(test_id: int, settings: Settings | None = None) -> None:
                 if p.is_dir():
                     os.chmod(p, 0o755)
             logs.append(f"$ pytest {test_path}  # {side} side")
-            res = _run_side(settings, image, d, test_path, f"aftermath-test-{test_id}-{side}")
+            with span("sandbox.run", test_id=test_id, side=side):
+                res = _run_side(settings, image, d, test_path, f"aftermath-test-{test_id}-{side}")
             results[side] = res
             logs.append(res["output"])
         outcome = (results["base"]["outcome"], results["head"]["outcome"])

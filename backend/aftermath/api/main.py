@@ -2,20 +2,30 @@
 
 from __future__ import annotations
 
-import logging
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from aftermath import __version__
-from aftermath.api.routers import analyses, auth, github, graph, investigations, repos, runs, system
+from aftermath.api.routers import (
+    analyses,
+    auth,
+    github,
+    graph,
+    investigations,
+    metrics,
+    repos,
+    runs,
+    system,
+)
 from aftermath.auth import AuthMiddleware
 from aftermath.config import get_settings
+from aftermath.telemetry import RequestLogMiddleware, setup_logging, setup_tracing
 
 
 def create_app() -> FastAPI:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
     settings = get_settings()
+    setup_logging(settings.log_format)
+    setup_tracing(settings.otel_endpoint, "aftermath-api")
     settings.repos_dir.mkdir(parents=True, exist_ok=True)
 
     app = FastAPI(
@@ -30,6 +40,7 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.add_middleware(RequestLogMiddleware)  # outermost: sees every request and its status
     app.include_router(auth.router)
     app.include_router(system.router)
     app.include_router(repos.router)
@@ -38,6 +49,7 @@ def create_app() -> FastAPI:
     app.include_router(analyses.router)
     app.include_router(investigations.router)
     app.include_router(github.router)
+    app.include_router(metrics.router)
     return app
 
 

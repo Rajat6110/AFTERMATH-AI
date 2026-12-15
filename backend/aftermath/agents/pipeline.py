@@ -55,6 +55,7 @@ from aftermath.db.models import (
 from aftermath.db.session import session_factory, session_scope
 from aftermath.graph.service import get_file_graph
 from aftermath.ingest.scanner import repo_path
+from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
 
@@ -309,7 +310,8 @@ def run_investigation(
         inv.status, inv.stage, inv.started_at = "running", "starting", _now()
         inv.budget_tokens = settings.investigation_token_budget
     try:
-        _run(investigation_id, settings, backend, emit, started)
+        with span("investigation.run", investigation_id=investigation_id):
+            _run(investigation_id, settings, backend, emit, started)
     except Exception as exc:  # noqa: BLE001 - every failure is reported on the investigation
         if not isinstance(exc, AgentError):
             log.exception("investigation %s failed", investigation_id)

@@ -36,6 +36,7 @@ from aftermath.ingest import git
 from aftermath.ingest.filters import exclusion_reason, is_secret_path
 from aftermath.ingest.languages import detect_language
 from aftermath.ingest.scanner import repo_path
+from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
 
@@ -100,7 +101,8 @@ def run_analysis(analysis_id: int, settings: Settings | None = None) -> None:
     try:
         if ctx["revision_id"] is None:
             raise sources.SourceError("Scan the repository before analysing changes.")
-        _run(analysis_id, ctx, settings, started)
+        with span("analysis.run", analysis_id=analysis_id, kind=ctx["kind"], repo=ctx["full_name"]):
+            _run(analysis_id, ctx, settings, started)
     except (sources.SourceError, DiffError, git.GitError) as exc:
         _fail(analysis_id, ctx, str(exc))
     except Exception as exc:  # noqa: BLE001 — any failure ends the analysis, with a reason

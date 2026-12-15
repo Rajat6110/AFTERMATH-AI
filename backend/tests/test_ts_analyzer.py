@@ -22,7 +22,7 @@ from aftermath.db.models import Symbol
 from aftermath.db.session import session_scope
 from aftermath.impact.ts_outline import ts_outline
 from aftermath.jobs.queue import wait_for_inline_jobs
-from tests.conftest import _git
+from tests.conftest import _git, record_benchmark
 from tests.test_analyzer_benchmark import _edges, _score
 
 BENCH = Path(__file__).resolve().parents[2] / "benchmarks" / "ts_shop"
@@ -133,6 +133,15 @@ def test_ts_benchmark_precision_and_recall(ts_shop):
 
     calls = {(e[7], e[8], e[1]) for e in edges if e[0] == "calls" and e[8]}
     expected_calls = {tuple(x) for x in truth["calls"]}
+    record_benchmark(
+        "typescript_analyzer",
+        {
+            "imports": dict(
+                zip(("precision", "recall"), _score(imports, expected_imports), strict=True)
+            ),
+            "calls": dict(zip(("precision", "recall"), _score(calls, expected_calls), strict=True)),
+        },
+    )
     assert _score(calls, expected_calls) == (1.0, 1.0), (
         calls - expected_calls,
         expected_calls - calls,
@@ -227,4 +236,8 @@ def test_ts_impact_benchmark(ts_shop, client):
     print(f"\nts impact benchmark: recall={recall:.3f} precision={precision:.3f}")
     for row in report:
         print("  ", row)
+    record_benchmark(
+        "typescript_impact",
+        {"recall": round(recall, 3), "precision": round(precision, 3), "scenarios": len(scenarios)},
+    )
     assert recall >= 0.85 and precision >= 0.8, report

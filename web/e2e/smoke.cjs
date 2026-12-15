@@ -191,6 +191,12 @@ function check(cond, msg) {
   check((await page.getByTestId("agent-card").count()) === 5, "agents page lists the five agents");
   await page.getByTestId("human-review").getByText("Mistake rate", { exact: true }).waitFor();
   check(true, "agents page shows the human-review mistake rate");
+  await page.goto(`${BASE}/metrics`);
+  await page.getByTestId("benchmarks").waitFor();
+  check(
+    (await page.getByTestId("benchmarks").textContent()).includes("Mutation recall"),
+    "metrics page shows the benchmarks",
+  );
   await page.goto(`${BASE}/tests`);
   await page.getByRole("heading", { name: "Generated tests" }).waitFor();
   check(true, "generated tests page renders");

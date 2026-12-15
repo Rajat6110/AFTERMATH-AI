@@ -2,6 +2,7 @@
 
 import clsx from "clsx";
 import {
+  Activity,
   Bot,
   FlaskConical,
   GitCompareArrows,
@@ -27,6 +28,7 @@ const WORKSPACE: Item[] = [
 
 const SYSTEM: Item[] = [
   { href: "/agents", label: "Agents", icon: Bot },
+  { href: "/metrics", label: "Metrics", icon: Activity },
   { href: "/audit", label: "Audit log", icon: ScrollText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

@@ -179,6 +179,7 @@ class AuthMiddleware:
                 return await _json(
                     send, 429, {"detail": "Too many requests; wait a minute and try again."}
                 )
+        scope.setdefault("state", {})["user"] = user  # for the request log, outside this one
         token = current_user.set(user)
         try:
             await self.app(scope, receive, send)

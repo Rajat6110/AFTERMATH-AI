@@ -18,7 +18,7 @@ from aftermath.impact.classify import classify_file, detect_moves
 from aftermath.impact.diff import DiffError, apply_hunks, parse_unified
 from aftermath.impact.risk import RiskInputs, score
 from aftermath.jobs.queue import wait_for_inline_jobs
-from tests.conftest import _git
+from tests.conftest import _git, record_benchmark
 
 BENCH = Path(__file__).resolve().parents[2] / "benchmarks" / "python_shop"
 
@@ -281,6 +281,10 @@ def test_impact_benchmark(client, shop):
     print(f"\nimpact benchmark: recall={recall:.3f} precision={precision:.3f}")
     for name, missed, extra in report:
         print(f"  {name}: missed={missed} extra={extra}")
+    record_benchmark(
+        "python_impact",
+        {"recall": round(recall, 3), "precision": round(precision, 3), "scenarios": len(scenarios)},
+    )
     assert recall >= 0.85, report
     assert precision >= 0.8, report
 

@@ -98,3 +98,16 @@ def sample_repo(tmp_path: Path) -> Path:
     _git(root, "add", "-A")
     _git(root, "commit", "-q", "-m", "Add config and assets")
     return root
+
+
+def record_benchmark(name: str, data: dict) -> None:
+    """Add a benchmark result to the file named by AFTERMATH_BENCHMARK_OUT (if set)."""
+    out = os.environ.get("AFTERMATH_BENCHMARK_OUT")
+    if not out:
+        return
+    import json
+
+    path = Path(out)
+    results = json.loads(path.read_text()) if path.exists() else {}
+    results[name] = data
+    path.write_text(json.dumps(results, indent=2, sort_keys=True))
