@@ -8,7 +8,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from aftermath import __version__
-from aftermath.api.routers import analyses, github, graph, investigations, repos, runs, system
+from aftermath.api.routers import analyses, auth, github, graph, investigations, repos, runs, system
+from aftermath.auth import AuthMiddleware
 from aftermath.config import get_settings
 
 
@@ -22,12 +23,14 @@ def create_app() -> FastAPI:
         version=__version__,
         description="Codebase intelligence: ingestion, dependency graphs and change impact.",
     )
+    app.add_middleware(AuthMiddleware)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    app.include_router(auth.router)
     app.include_router(system.router)
     app.include_router(repos.router)
     app.include_router(runs.router)

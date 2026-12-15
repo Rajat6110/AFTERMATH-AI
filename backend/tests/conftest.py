@@ -16,6 +16,8 @@ _TMP = Path(tempfile.mkdtemp(prefix="aftermath-test-"))
 os.environ["AFTERMATH_DATA_DIR"] = str(_TMP / "data")
 os.environ["AFTERMATH_ALLOW_LOCAL_REPOS"] = "true"
 os.environ["AFTERMATH_JOB_BACKEND"] = "inline"
+os.environ["AFTERMATH_RATE_LIMIT_PER_MINUTE"] = "0"  # test_auth turns limits on itself
+os.environ["AFTERMATH_MAX_INVESTIGATIONS_PER_DAY"] = "0"
 os.environ["AFTERMATH_DATABASE_URL"] = os.environ.get(
     "AFTERMATH_TEST_DATABASE_URL", f"sqlite:///{_TMP / 'test.db'}"
 )

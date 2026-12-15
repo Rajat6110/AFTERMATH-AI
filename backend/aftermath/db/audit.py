@@ -16,6 +16,11 @@ def record(
     actor: str = "system",
     **details: Any,
 ) -> AuditEvent:
+    if actor == "local-user":
+        # The signed-in person, when sign-in is on (see aftermath.auth).
+        from aftermath.auth import current_user
+
+        actor = current_user.get() or actor
     event = AuditEvent(action=action, target=target, actor=actor, details=details)
     session.add(event)
     return event

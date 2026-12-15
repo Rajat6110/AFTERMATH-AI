@@ -91,7 +91,7 @@ Each test must:
 - run without network access, credentials or external services, in under 10 seconds;
 - assert observable behaviour (return values, raised exceptions, outputs), not implementation details.
 
-Prefer a test that passes on the base side and fails on the head side when the change looks like a regression, and a test that passes on both sides when it guards behaviour that should not change. Each file is a complete module. Cite the lines each test exercises as evidence.""",
+Write every test against the code BEFORE the change (the base side): it must pass there. Read the base side with read_lines(side="base") and assert what that code really returns or raises today. Aftermath then runs the test on both sides: if the change alters the behaviour, the test fails after the change, which is the point. Never assert the new behaviour, and never assert that an exception is raised unless the base code raises it for that exact call (a test that passes because a call is malformed proves nothing). Each file is a complete module. Cite the base-side lines each test exercises as evidence.""",
     tools=["read_test_file", "list_fixtures", "read_lines", "get_symbol", "get_tests_for"],
     output=TestGenerationOut,
     effort="medium",

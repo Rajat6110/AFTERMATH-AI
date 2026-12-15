@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import defaultdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -195,6 +195,17 @@ def create_investigation(
     if a.status != "done":
         raise HTTPException(status_code=409, detail="The change analysis has not finished yet")
     body = body or InvestigationCreate()
+    cap = get_settings().max_investigations_per_day
+    since = datetime.now(UTC) - timedelta(days=1)
+    today = db.scalar(
+        select(func.count()).select_from(Investigation).where(Investigation.created_at >= since)
+    )
+    if cap and today >= cap:
+        raise HTTPException(
+            status_code=429,
+            detail=f"The daily limit of {cap} investigations is reached "
+            "(AFTERMATH_MAX_INVESTIGATIONS_PER_DAY); it protects the AI provider's budget.",
+        )
     try:
         provider, model = resolve(get_settings(), body.provider, body.model)
     except ProviderError as exc:

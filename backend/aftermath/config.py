@@ -30,6 +30,16 @@ class Settings(BaseSettings):
     )  # PEM; escaped newlines are fine
     github_webhook_secret: str | None = Field(default=None, repr=False)
     github_api_url: str = "https://api.github.com"
+    # Sign-in (Phase 5). With neither a password nor GitHub OAuth, the API is open (local use).
+    auth_password: str | None = Field(default=None, repr=False)
+    secret_key: str | None = Field(default=None, repr=False)  # signs session cookies
+    github_oauth_client_id: str | None = None
+    github_oauth_client_secret: str | None = Field(default=None, repr=False)
+    allowed_github_users: str = ""  # comma-separated GitHub logins allowed to sign in
+    session_days: int = 7
+    rate_limit_per_minute: int = 60  # writes per user (or address) per minute
+    login_rate_limit: int = 10  # password attempts per address per minute
+    max_investigations_per_day: int = 25  # protects the AI provider's budget
     # Where people open Aftermath, for links from GitHub (check run "Details").
     public_url: str = "http://localhost:3000"
     allowed_git_hosts: list[str] = ["github.com"]
