@@ -1,0 +1,54 @@
+"""Job dispatch.
+
+* ``inline`` — a small thread pool inside the API process (local dev, tests).
+* ``arq``    — jobs go to Redis and the separate worker process
+               (``python -m aftermath.jobs.worker``).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from concurrent.futures import Future, ThreadPoolExecutor
+
+from aftermath.config import get_settings
+from aftermath.ingest.scanner import run_scan
+
+log = logging.getLogger(__name__)
+
+_pool: ThreadPoolExecutor | None = None
+_inflight: list[Future] = []
+
+
+def _inline_pool() -> ThreadPoolExecutor:
+    global _pool
+    if _pool is None:
+        _pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="aftermath-job")
+    return _pool
+
+
+async def _arq_enqueue(function: str, *args: object) -> None:
+    from arq import create_pool
+    from arq.connections import RedisSettings
+
+    redis = await create_pool(RedisSettings.from_dsn(get_settings().redis_url))
+    try:
+        await redis.enqueue_job(function, *args)
+    finally:
+        await redis.aclose()
+
+
+def enqueue_scan(run_id: int) -> None:
+    backend = get_settings().job_backend
+    if backend == "arq":
+        asyncio.run(_arq_enqueue("scan_repository", run_id))
+        return
+    fut = _inline_pool().submit(run_scan, run_id)
+    _inflight.append(fut)
+    _inflight[:] = [f for f in _inflight if not f.done()]
+
+
+def wait_for_inline_jobs(timeout: float = 120) -> None:
+    """Block until queued inline jobs finish (tests)."""
+    for fut in list(_inflight):
+        fut.result(timeout=timeout)

@@ -1,0 +1,29 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# Node
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local data / env
+.data/
+.env
+.env.*
+!.env.example
+*.db
+*.sqlite
+
+# Test output
+test-results/
+playwright-report/
+
+# Redis snapshots
+dump.rdb

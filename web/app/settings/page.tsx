@@ -1,0 +1,79 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import { Settings } from "lucide-react";
+import { Card, PageHeader, Pill, StatRow } from "@/components/ui/primitives";
+import { api } from "@/lib/api";
+import { bytes } from "@/lib/format";
+
+interface SettingsView {
+  allowed_git_hosts: string[];
+  allow_local_repos: boolean;
+  github_token_configured: boolean;
+  job_backend: string;
+  clone_depth: number;
+  max_file_bytes: number;
+  max_files: number;
+  exclusions: { secret_patterns: string[]; vendored_dirs: string[]; generated_patterns: string[] };
+}
+
+function Patterns({ items }: { items: string[] }) {
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {items.map((p) => (
+        <code key={p} className="rounded border border-line bg-panel-2 px-1.5 py-0.5 text-[11.5px] text-muted">
+          {p}
+        </code>
+      ))}
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  const { data } = useQuery({ queryKey: ["settings"], queryFn: () => api.get<SettingsView>("/api/settings") });
+  return (
+    <>
+      <PageHeader
+        section="System"
+        icon={<Settings size={26} />}
+        title="Settings"
+        description="How this server connects to GitHub and what it refuses to read. These values come from server environment variables."
+      />
+      {data && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <Card title="GitHub">
+            <StatRow
+              label="Access token"
+              value={
+                data.github_token_configured ? (
+                  <Pill tone="ok">configured</Pill>
+                ) : (
+                  <Pill tone="muted">not set</Pill>
+                )
+              }
+            />
+            <StatRow label="Allowed hosts" value={data.allowed_git_hosts.join(", ")} />
+            <StatRow label="Local repositories" value={data.allow_local_repos ? "allowed (dev)" : "blocked"} />
+            <p className="mt-3 text-xs leading-relaxed text-muted">
+              Public repositories work without a token. For private ones, set{" "}
+              <code className="text-ink">AFTERMATH_GITHUB_TOKEN</code> to a fine-grained token with
+              read-only Contents and Metadata access on only the repositories you want analysed.
+            </p>
+          </Card>
+          <Card title="Ingestion">
+            <StatRow label="Job runner" value={data.job_backend} />
+            <StatRow label="History depth" value={`${data.clone_depth} commits`} />
+            <StatRow label="Largest file read" value={bytes(data.max_file_bytes)} />
+            <StatRow label="File limit" value={data.max_files.toLocaleString()} />
+          </Card>
+          <Card title="Never read" subtitle="Files matching these look like secrets">
+            <Patterns items={data.exclusions.secret_patterns} />
+          </Card>
+          <Card title="Skipped" subtitle="Vendored folders and generated files">
+            <Patterns items={[...data.exclusions.vendored_dirs.map((d) => `${d}/`), ...data.exclusions.generated_patterns]} />
+          </Card>
+        </div>
+      )}
+    </>
+  );
+}
