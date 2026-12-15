@@ -5,7 +5,7 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,6 +40,8 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60  # writes per user (or address) per minute
     login_rate_limit: int = 10  # password attempts per address per minute
     max_investigations_per_day: int = 25  # protects the AI provider's budget
+    # Proxies in front of the API that append to X-Forwarded-For (0: ignore the header).
+    trusted_proxy_hops: int = 0
     # Observability: "text" or "json" logs; an OTLP/HTTP endpoint turns on traces.
     log_format: str = "text"
     otel_endpoint: str | None = None
@@ -95,6 +97,15 @@ class Settings(BaseSettings):
 
     # HTTP
     cors_origins: list[str] = ["http://localhost:3000"]
+
+    @field_validator("database_url")
+    @classmethod
+    def _psycopg_driver(cls, v: str) -> str:
+        # Hosts hand out postgres:// or postgresql:// URLs; SQLAlchemy needs the driver named.
+        for prefix in ("postgres://", "postgresql://"):
+            if v.startswith(prefix):
+                return "postgresql+psycopg://" + v[len(prefix) :]
+        return v
 
     @property
     def repos_dir(self) -> Path:

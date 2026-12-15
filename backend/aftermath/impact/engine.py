@@ -35,7 +35,7 @@ from aftermath.impact.risk import RiskInputs, score
 from aftermath.ingest import git
 from aftermath.ingest.filters import exclusion_reason, is_secret_path
 from aftermath.ingest.languages import detect_language
-from aftermath.ingest.scanner import repo_path
+from aftermath.ingest.scanner import ensure_clone
 from aftermath.telemetry import span
 
 log = logging.getLogger(__name__)
@@ -221,7 +221,10 @@ def _file_rows(files: list[FileDiff], settings: Settings) -> list[dict[str, Any]
 
 
 def _run(analysis_id: int, ctx: dict[str, Any], settings: Settings, started: float) -> None:
-    repo_dir = repo_path(settings, ctx["repo_id"])
+    try:
+        repo_dir = ensure_clone(settings, ctx["repo_id"])
+    except Exception as exc:  # noqa: BLE001
+        raise sources.SourceError(f"The repository could not be cloned again: {exc}") from exc
     if not (repo_dir / "HEAD").exists():
         raise sources.SourceError("The repository clone is missing; re-scan it first.")
     src = _source(ctx, repo_dir, settings)

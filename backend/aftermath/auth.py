@@ -136,9 +136,19 @@ limiter = RateLimiter()
 
 
 def _client(scope: dict[str, Any]) -> str:
-    for name, value in scope.get("headers", []):
-        if name == b"x-forwarded-for":
-            return value.decode().split(",")[0].strip()
+    """The caller's address, for rate limits.
+
+    X-Forwarded-For is only read when AFTERMATH_TRUSTED_PROXY_HOPS says how many proxies of
+    ours sit in front of the API; the entry they added is used, never the client's own entries,
+    which anyone can forge to dodge the login limit.
+    """
+    hops = get_settings().trusted_proxy_hops
+    if hops > 0:
+        for name, value in scope.get("headers", []):
+            if name == b"x-forwarded-for":
+                chain = [p.strip() for p in value.decode().split(",") if p.strip()]
+                if chain:
+                    return chain[max(0, len(chain) - hops)]
     client = scope.get("client")
     return client[0] if client else "unknown"
 

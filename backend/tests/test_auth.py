@@ -136,6 +136,35 @@ def test_rate_limits(client, password, monkeypatch):
     assert client.get("/api/repos").status_code == 200  # reads are not limited
 
 
+def test_forged_forwarded_for_does_not_dodge_the_login_limit(client, password, monkeypatch):
+    s = get_settings()
+    monkeypatch.setattr(s, "login_rate_limit", 2)
+    monkeypatch.setattr(auth, "limiter", auth.RateLimiter())
+
+    def attempt(xff: str) -> int:
+        return client.post(
+            "/api/auth/login", json={"password": "x"}, headers={"X-Forwarded-For": xff}
+        ).status_code
+
+    # No trusted proxy: the header is ignored, so new fake addresses do not reset the limit.
+    assert [attempt(f"10.0.0.{i}") for i in range(3)] == [401, 401, 429]
+
+    # One trusted proxy: only the entry it appended counts, whatever the client put before it.
+    monkeypatch.setattr(s, "trusted_proxy_hops", 1)
+    monkeypatch.setattr(auth, "limiter", auth.RateLimiter())
+    assert [attempt(f"10.0.0.{i}, 203.0.113.7") for i in range(3)] == [401, 401, 429]
+    assert attempt("203.0.113.8") == 401  # a different real address has its own limit
+
+
+def test_database_url_from_a_host_gets_the_driver():
+    from aftermath.config import Settings
+
+    for url in ("postgres://u:p@h:5432/d", "postgresql://u:p@h:5432/d"):
+        assert Settings(database_url=url).database_url == "postgresql+psycopg://u:p@h:5432/d"
+    sqlite = "sqlite:///x.db"
+    assert Settings(database_url=sqlite).database_url == sqlite
+
+
 def test_daily_investigation_cap(client, shop, monkeypatch):  # noqa: F811
     from aftermath.agents import pipeline
     from aftermath.jobs.queue import wait_for_inline_jobs

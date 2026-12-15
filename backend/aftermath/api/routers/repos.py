@@ -27,7 +27,7 @@ from aftermath.db.models import AnalysisRun, File, Repository, Revision
 from aftermath.db.session import get_db
 from aftermath.ingest import git
 from aftermath.ingest.filters import is_secret_path
-from aftermath.ingest.scanner import repo_path
+from aftermath.ingest.scanner import ensure_clone, repo_path
 from aftermath.ingest.urls import InvalidRepoUrl, parse_repo_url
 from aftermath.jobs.queue import enqueue_scan
 
@@ -163,7 +163,7 @@ def file_content(
             status_code=403,
             detail=f"File is excluded from analysis ({f.excluded_reason or 'secret'})",
         )
-    raw = git.read_blob(repo_path(get_settings(), repo.id), f.content_hash)
+    raw = git.read_blob(ensure_clone(get_settings(), repo.id), f.content_hash)
     truncated = len(raw) > MAX_CONTENT_BYTES
     return FileContent(
         path=f.path,
@@ -180,10 +180,10 @@ def commits(
     repo_id: int, limit: int = Query(30, ge=1, le=100), db: Session = Depends(get_db)
 ) -> list[CommitOut]:
     repo = get_repo_or_404(db, repo_id)
-    path = repo_path(get_settings(), repo.id)
-    if not (path / "HEAD").exists():
+    if repo.latest_revision_id is None:
         return []
     try:
+        path = ensure_clone(get_settings(), repo.id)
         history = git.log(path, "HEAD", limit=limit)
     except git.GitError:
         return []

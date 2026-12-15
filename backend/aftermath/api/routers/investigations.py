@@ -48,7 +48,7 @@ from aftermath.db.models import (
     TestRecommendation,
 )
 from aftermath.db.session import get_db, session_scope
-from aftermath.ingest.scanner import repo_path
+from aftermath.ingest.scanner import ensure_clone
 from aftermath.jobs.queue import enqueue_investigation, enqueue_test_run
 from aftermath.sandbox.runner import docker_available
 
@@ -476,7 +476,7 @@ def side_source(
     base = a.base_sha or (rev.commit_sha if rev else None)
     if not base:
         raise HTTPException(status_code=409, detail="The analysis has no base revision")
-    view = ChangeView(repo_path(get_settings(), a.repository_id), base, a.head_sha, a.diff_text)
+    view = ChangeView(ensure_clone(get_settings(), a.repository_id), base, a.head_sha, a.diff_text)
     try:
         text = view.read(path, side)
     except ViewError as exc:
