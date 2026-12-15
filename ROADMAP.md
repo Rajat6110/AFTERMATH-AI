@@ -1,0 +1,454 @@
+# AFTERMATH — Product & Engineering Roadmap
+
+> **Understand. Analyze. Prevent.**
+> AI-powered codebase intelligence that shows you the *blast radius* of a change **before** it ships.
+
+This roadmap turns the *Aftermath AI Project Proposal* into **5 build phases**. Each phase ends with a **working, demo-able screen** that matches the reference designs (Dashboard, Dependency Explorer, Change Analysis, AI Investigation), so the product looks finished early and gets deeper with every phase.
+
+---
+
+## 0. What I see in the references
+
+| Reference | What we take from it |
+|---|---|
+| **"BISO / Cartographer — Causal graph"** | The overall **look**: near-black navy canvas, teal accent, thin 1px borders, rounded cards, grouped left sidebar with live-status dots, a "control plane" top bar with `live` / `system nominal` pills. Three-column explorer: **Stats + Hot files** (left) · **force graph** (center) · **Inspector + "Blast a diff"** (right). Legend: hot / selected / blast cone / seed. |
+| **"CodeFlow" graph** | The **power-user explorer**: folder clusters drawn as hulls, curved edges, node size = importance, a right panel with **Blast radius** (`impact: N files`), connections, ownership and **functions list with complexity/line badges**, a left file tree + health score (`48/100`) + language bar. Layout modes tabs (Graph / Treemap / Matrix / Tree / Flow / Cycles / Bundle). |
+| **"Repositories Overview"** | **Dashboard** = grid of repo cards: name, status badges, last analysis, stats rows (deps, risk, coverage), contributor avatars, hover popover with recent changes. |
+| **"Refactor API Links Route…" PR** | **Change Analysis** = GitHub-style split diff with a file tree (changed files flagged), PR header/badges, and a side rail of impacted files + risk notes. |
+| **"Scout — Final Report"** | **AI Investigation** = left column of agent steps (timeline/log), main column with **score cards** (Performance / Accessibility / Security-style → for us: *Reach / Interface / Coverage / Confidence*), a **risk bar**, "What's found" bullet list, generated test code block, and a findings table with severity chips. |
+
+**Design principle:** deterministic evidence first, AI explanation second. Every number on screen is clickable down to the line of code that produced it.
+
+---
+
+## 1. Visual design system (applies to every phase)
+
+**Palette (dark only for MVP)**
+
+| Token | Value | Use |
+|---|---|---|
+| `--bg` | `#070B10` | app background |
+| `--panel` | `#0C121A` | cards |
+| `--panel-2` | `#101823` | nested surfaces, code blocks |
+| `--border` | `#1B2633` | 1px card borders |
+| `--text` | `#E6EDF3` | primary text |
+| `--muted` | `#7D8B99` | secondary text, labels |
+| `--accent` | `#2DD4BF` (teal) | selection, active nav, "hot" nodes, primary buttons |
+| `--blast` | `#FB923C` (orange) | blast cone / affected files |
+| `--seed` | `#F87171` (red) | files touched by the diff, High risk |
+| `--warn` | `#FACC15` | Medium risk |
+| `--ok` | `#4ADE80` | Low risk, passing tests |
+| `--info` | `#818CF8` | agent / AI-generated content |
+
+**Type:** Inter (UI) + JetBrains Mono (paths, code, numbers). Section labels in small caps tracking-wide (`STATS`, `HOT FILES`, `BLAST A DIFF`).
+**Components:** `Card`, `StatRow`, `Pill` (live / nominal / severity), `HotFileRow` (flame icon + mono path + count), `Legend`, `RiskChip`, `ScoreCard`, `AgentStep`, `DiffView`, `GraphCanvas`, `EmptyState` (dashed border, like *Nothing selected*).
+**Icons:** lucide. **Motion:** subtle — node hover glow, pulse on `live` dot, streaming agent steps.
+
+**App shell (built in Phase 1, reused forever)**
+
+```
+┌────────────────┬─────────────────────────────────────────────────────────┐
+│ ◉ AFTERMATH    │ ((•)) CONTROL PLANE                 [⌁ live] [● nominal] │
+│ codebase intel ├─────────────────────────────────────────────────────────┤
+│                │ SECTION LABEL                                           │
+│ WORKSPACE      │ Page title                                    [⌁ live]  │
+│ ▦ Overview     │ One-line explanation of what this screen does.          │
+│ ⌂ Repositories │                                                         │
+│ ⑂ Explorer   ● │   ...page content (cards / graph / diff / report)...    │
+│ ± Changes      │                                                         │
+│ ✦ Investigate● │                                                         │
+│ ✓ Tests        │                                                         │
+│ SYSTEM         │                                                         │
+│ ⚙ Agents       │                                                         │
+│ ≋ Audit log    │                                                         │
+│ ⚙ Settings     │                                                         │
+└────────────────┴─────────────────────────────────────────────────────────┘
+```
+
+---
+
+## 2. Target architecture
+
+```
+ GitHub App / repo URL / PR webhook
+            │
+            ▼
+ ┌─────────────────────┐   ┌───────────────────────┐
+ │ Ingestion service   │──▶│ Job queue (Redis+arq) │──▶ worker pool
+ │ clone, permissions, │   └───────────────────────┘
+ │ secret-path filter  │
+ └─────────┬───────────┘
+           ▼
+ ┌─────────────────────┐   ┌──────────────────────────────┐
+ │ Parser / analyzer   │──▶│ PostgreSQL                   │
+ │ Python AST → Tree-  │   │ repos, revisions, files,     │
+ │ sitter (P5)         │   │ symbols, dependency_edges,   │
+ └─────────┬───────────┘   │ runs, findings, tests, audit │
+           ▼               └──────────────────────────────┘
+ ┌─────────────────────┐
+ │ Graph service       │  NetworkX in-memory per revision (cached),
+ │ indegree, cones,    │  relational edge tables as source of truth
+ │ cycles, clusters    │
+ └─────────┬───────────┘
+           ▼
+ ┌─────────────────────┐   ┌───────────────────────────────┐
+ │ Impact engine       │──▶│ LangGraph orchestration        │
+ │ diff → symbols →    │   │ 5 agents, Claude via official │
+ │ transitive cone →   │   │ Anthropic SDK, evidence-only  │
+ │ rules-based risk    │   │ tools, streamed over SSE      │
+ └─────────────────────┘   └──────────────┬────────────────┘
+                                          ▼
+                           ┌───────────────────────────────┐
+                           │ Sandboxed test runner (Docker,│
+                           │ no network, CPU/mem caps)     │
+                           └──────────────┬────────────────┘
+                                          ▼
+                     FastAPI (REST + SSE) ──▶ Next.js dashboard
+```
+
+### Tech stack (locked)
+
+| Layer | Choice | Why |
+|---|---|---|
+| Backend API | **Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 + Alembic** | as proposed; same language as the analyzer |
+| Jobs | **Redis + arq** (async workers) | long scans and agent runs off the request path |
+| DB | **PostgreSQL 16** (edge tables; `pgvector` optional later) | one store; graph lives in relational edges |
+| Graph compute | **NetworkX** (server) | indegree, reverse-reachability cones, SCC/cycles, Louvain clusters |
+| Parsing | **Python `ast`** (P2) → **Tree-sitter** (P5, JS/TS) | start precise, then go wide |
+| Agents | **LangGraph** state machine + **Anthropic Python SDK** (`claude-opus-5-5`, adaptive thinking, structured outputs) | deterministic orchestration, every node grounded in tool output |
+| Test sandbox | **Docker** (`--network none`, read-only FS, CPU/mem/time caps) | as proposed |
+| Frontend | **Next.js 15 (App Router) + TypeScript + Tailwind + shadcn/ui** | fast to build the dark card UI |
+| Graph viz | **Sigma.js + graphology** (WebGL, ForceAtlas2 in a worker) + **d3** for hulls/overlays | handles 10k+ nodes; matches both graph references |
+| Diff viewer | **Monaco DiffEditor** (or `react-diff-view`) | GitHub-like split diff |
+| Data fetching | **TanStack Query** + **SSE** for live runs | live dots, streaming agent steps |
+| Infra | **Docker Compose** locally → container deploy (Render/Fly/AWS) in P5 | |
+| Quality | pytest, ruff, mypy · vitest, Playwright · GitHub Actions CI | |
+
+### Monorepo layout
+
+```
+aftermath-ai/
+├─ apps/
+│  ├─ api/                 FastAPI app (routers, schemas, deps)
+│  ├─ worker/              arq jobs: ingest, parse, graph, impact, investigate
+│  └─ web/                 Next.js dashboard
+├─ packages/
+│  ├─ analyzer/            parsers (python_ast, treesitter), symbol + edge extraction
+│  ├─ graph/               graph service: metrics, cones, clusters, cycles
+│  ├─ impact/              diff parsing, changed-symbol mapping, risk rules
+│  ├─ agents/              LangGraph graph, agent nodes, tools, prompts
+│  └─ sandbox/             docker test runner
+├─ benchmarks/             curated repos + ground-truth impact sets (eval)
+├─ infra/                  docker-compose, Dockerfiles, migrations
+└─ docs/                   ADRs, API reference, this roadmap
+```
+
+---
+
+## 3. The 5 phases at a glance
+
+| # | Phase | Screen you can demo at the end | Est. |
+|---|---|---|---|
+| **1** | **Foundation & Repository Ingestion** | **Dashboard** (repo cards) + Repository page with file tree | 2–3 wks |
+| **2** | **Code Intelligence & Dependency Explorer** | **Dependency Explorer** (causal graph, hot files, inspector) | 3–4 wks |
+| **3** | **Change Impact Engine** | **Change Analysis** (diff + blast radius + explainable risk) | 3 wks |
+| **4** | **AI Investigation & Test Assistance** | **AI Investigation** (live agent timeline, final report, generated tests) | 4 wks |
+| **5** | **GitHub Integration, Multi-language & Production** | PR checks/comments, Settings, Audit log, deployed app | 3–4 wks |
+
+≈ **15–18 weeks** for one full-stack dev; ~9–10 weeks with two (backend/agents + frontend in parallel).
+
+Proposal mapping: proposal phases 1→P1 · 2+3→P2 · 4→P3 · 5+6→P4 · 7 + "future enhancements" (Tree-sitter, hotspots)→P5.
+
+---
+
+## PHASE 1 — Foundation & Repository Ingestion
+
+**Goal:** a real app shell where a user connects a repository, Aftermath clones it safely, detects languages, and shows it on a polished dashboard.
+
+### Backend
+- Monorepo scaffold, Docker Compose (api, worker, web, postgres, redis), CI (lint + test on every push).
+- Alembic migrations for `repository`, `revision`, `file`, `analysis_run`, `audit_event`.
+- **Repo connection:** (a) public URL, (b) GitHub OAuth / GitHub App install with **explicit repo selection** (least privilege: contents read, metadata read).
+- **Ingestion job:** shallow clone into a temp workspace → walk tree → language detection (extension + shebang) → `content_hash` per file → store tree.
+- **Safety filters on by default:** skip `.env*`, `*.pem`, `*.key`, `id_rsa*`, `secrets.*`, `node_modules/`, `.venv/`, `dist/`, files > 1 MB, binaries. Excluded paths are recorded and shown, never silently dropped.
+- Run lifecycle: `queued → cloning → indexing → done | failed`, progress %, emitted over **SSE** (`/runs/{id}/events`).
+- API: `POST /repos`, `GET /repos`, `GET /repos/{id}`, `GET /repos/{id}/tree?rev=`, `GET /repos/{id}/commits`, `POST /repos/{id}/scan`.
+
+### Frontend
+- Design tokens, fonts, shadcn theme, **AppShell** (sidebar with groups + live dots, control-plane top bar with pills).
+- **Dashboard ("Repositories Overview")**
+  ```
+  Repositories Overview                         [ + Connect repository ]
+  [ search… ]                         Sort: Last analyzed ▾
+  ┌──────────────┐ ┌──────────────┐ ┌──────────────┐ ┌──────────────┐
+  │ acme/api   ● │ │ acme/web   ● │ │ tools/cli  ○ │ │ ...          │
+  │ main · 2m ago│ │ main · 1h ago│ │ scanning 64% │ │              │
+  │ Py 82% TS 18%│ │ ...          │ │ ▓▓▓▓▓▓░░░    │ │              │
+  │ Files   412  │ │              │ │              │ │              │
+  │ Risk    —    │ │              │ │              │ │              │
+  │ ◯◯◯ +3       │ │              │ │              │ │              │
+  └──────────────┘ └──────────────┘ └──────────────┘ └──────────────┘
+  ```
+  Card hover → popover with last 5 commits. Risk/Deps show "—" until later phases fill them.
+- **Repository page:** header (name, branch picker, last scan, Re-scan), left **file tree** with language icons + excluded-file badges, right panel with **language bar**, file count, LOC, recent commits list.
+- Connect-repository modal (URL or GitHub picker) with live progress.
+
+### Exit criteria
+- [ ] Connect a public Python repo by URL → scan completes → appears on Dashboard with correct file count and language split.
+- [ ] GitHub-connected private repo works with only the selected repo visible.
+- [ ] Secret files are excluded and listed as excluded.
+- [ ] Every repo access written to `audit_event`.
+- [ ] CI green; `docker compose up` brings up the whole stack.
+
+---
+
+## PHASE 2 — Code Intelligence & Dependency Explorer
+
+**Goal:** Aftermath understands the code — files, classes, functions, imports, calls — and shows it as the interactive causal graph from the references.
+
+### Analyzer (`packages/analyzer`, Python-first)
+- `ast` visitor extracts **symbols**: module, class, function, method (name, kind, qualified name, start/end line, signature, docstring, decorators, `is_public`, `is_test`).
+- **Edges** with `relationship_type` + `evidence` (file:line snippet) + `confidence`:
+  - `imports` (absolute + relative, resolved to repo files; external packages kept as external nodes)
+  - `calls` (resolved via import table + local scope; unresolved calls stored with `confidence=low`)
+  - `inherits`, `defines`, `tests` (test file → symbol under test, by import + name convention)
+- Per-file **parse status** (`ok | partial | failed | unsupported`) — surfaced in UI, never hidden.
+- Incremental: re-parse only files whose `content_hash` changed.
+
+### Graph service (`packages/graph`)
+- Build file-level and symbol-level graphs per revision; cache in Redis.
+- Metrics: **indegree / outdegree** ("hot files" = load-bearing), fan-in of public symbols, **cycles** (SCCs), **clusters** (folder + Louvain), centrality, a **health score** (cycles, god-files, test ratio, parse coverage) → `48/100`-style badge.
+- API: `GET /repos/{id}/graph?level=file|symbol&max=300&cluster=`, `GET /nodes/{id}` (neighbors in/out + evidence), `GET /repos/{id}/hotfiles`, `GET /repos/{id}/symbols?q=`.
+
+### Frontend — **Dependency Explorer** (matches "Causal graph")
+```
+CARTOGRAPHY
+⑂ Dependency graph                                              [⌁ live]
+Every file and every import. Click a node to see its neighbors.
+┌─ STATS ─────────┐ ┌──────────── graph canvas ───────────┐ ┌ NOTHING SELECTED ┐
+│ Files      59   │ │        ●   ●                        │ │ Click any node…  │
+│ Edges     165   │ │     ●  ◉══◉   ●                     │ └──────────────────┘
+│ Shown 59 (300)  │ │    ●  ◉◉◉◉   ●      ●               │ ┌ INSPECTOR ───────┐
+├─ HOT FILES ─────┤ │      ◉ ◉  ●                         │ │ logging_setup.py │
+│ 🔥 logging.py 22│ │   ●        ●                        │ │ imported by 22   │
+│ 🔥 envelope.py13│ │                    ┌ LEGEND ──────┐ │ │ imports 3        │
+│ 🔥 base.py    12│ │                    │● hot ● sel.  │ │ │ symbols  ▸ list  │
+│ …               │ │                    │● blast ● seed│ │ │ evidence ▸ lines │
+└─────────────────┘ └────────────────────┴──────────────┘ └──────────────────┘
+```
+- Sigma.js WebGL canvas, ForceAtlas2 layout in a web worker; node size = indegree, teal intensity = "hotness".
+- Click node → highlight neighbors, dim the rest, open **Inspector** (importers, imports, symbols, evidence lines, open file).
+- **Hot files** list (flame icon, mono path, count) — click to focus.
+- Toolbar (CodeFlow-style): layout tabs **Graph · Tree · Matrix · Cycles**, level toggle **File / Symbol**, search (⌘K), folder filter, "max nodes" slider, **folder hulls** toggle.
+- Left mini file tree + **health score** dial + language bar.
+- Code viewer drawer (Monaco read-only) jumping to the evidence line.
+
+### Exit criteria
+- [ ] On a curated benchmark repo, import-edge **precision ≥ 95%** and call-edge precision ≥ 80% (measured, not claimed).
+- [ ] Graph of 2,000 files renders and stays interactive (≥ 30 fps pan/zoom).
+- [ ] Every edge in the Inspector links to a real file:line.
+- [ ] Parse gaps are visible (badge on file + count in Stats).
+
+---
+
+## PHASE 3 — Change Impact Engine
+
+**Goal:** pick a commit, branch comparison, PR, or pasted diff → see changed symbols, the **blast cone** of affected files, and an **explainable, rules-based risk** — no AI required yet.
+
+### Impact engine (`packages/impact`)
+- **Diff input:** commit SHA, `base...head`, PR number, or raw unified diff (the "Blast a diff" box).
+- Parse hunks → map changed line ranges onto **symbols** of both revisions → classify each change: `added | removed | renamed | signature_changed | body_changed | moved`.
+- **Blast cone:** reverse-reachability over the dependency graph from changed symbols (symbol-level first, falls back to file-level), with **depth** (direct = 1, transitive = 2..n) and per-path evidence chain.
+- **Test mapping:** which existing tests touch the cone (via `tests` edges + import reach) → "recommended existing tests" with reason.
+- **Risk model v1 (deterministic, explainable)** — each factor stored with its value and weight:
+  | Factor | Signal |
+  |---|---|
+  | Reach | # direct + transitive dependants (weighted by depth) |
+  | Interface change | public signature changed / symbol removed or renamed |
+  | Shared module | changed file is in top-N hot files |
+  | Coverage | fraction of cone covered by at least one test |
+  | Churn | historical change frequency of touched files (git log) |
+  | Parse confidence | share of cone built from low-confidence edges |
+  → **Low / Medium / High** + the factor breakdown. Confirmed vs inferred relationships always labeled.
+- Persist `analysis_run`, `impact_finding`, `test_recommendation` (existing tests only in this phase).
+- API: `POST /repos/{id}/analyses` (`{base, head}` | `{pr}` | `{diff}`), `GET /analyses/{id}`, `GET /analyses/{id}/cone`.
+
+### Frontend — **Change Analysis** (matches the PR diff reference)
+```
+± Changes › acme/api › #142 Refactor API links route          [High risk ●]
+base main ← head feat/links · 6 files · +214 −97        [ Investigate with AI ✦ ]
+┌ FILES ──────────┐ ┌──────────── split diff ─────────────┐ ┌ BLAST RADIUS ─────┐
+│ ▾ src/          │ │ - def get_links(user):              │ │ 23 files affected │
+│   routes.py  ●M │ │ + def get_links(user, *, limit=50): │ │ direct 7 · trans 16│
+│   models.py  ●M │ │   ...                               │ ├ RISK  ■■■■■□ High ┤
+│ ▾ tests/        │ │                                     │ │ ▲ public sig chg  │
+│   test_api.py   │ │ changed symbols: get_links (sig) …  │ │ ▲ hot file (22)   │
+└─────────────────┘ └─────────────────────────────────────┘ │ ▼ coverage 61%    │
+                                                            ├ RUN THESE TESTS ──┤
+                                                            │ tests/test_api.py │
+                                                            └───────────────────┘
+```
+- Change picker: commits list, branch compare, PR list (if GitHub connected), **paste diff**.
+- Split/unified diff with changed-symbol gutter markers.
+- **Blast radius** panel: counts, risk meter with factor list, affected files grouped by depth, recommended existing tests (copy as `pytest` command).
+- **"Show on graph"** → opens the Explorer with **seed (red) → blast cone (orange)** overlay — the exact legend from the reference — plus the **"Blast a diff"** card with example presets on the Explorer itself.
+- Dashboard cards now show real **Risk** and **Deps** numbers + a "Recent analyses" strip.
+
+### Exit criteria
+- [ ] On the benchmark set (commits with known regressions/affected modules), **recall of affected modules ≥ 85%** at depth ≤ 3.
+- [ ] Every affected file shows *why* (evidence path from seed).
+- [ ] Risk shows its factors; no opaque scores.
+- [ ] Analysis of a 50-file diff on a 2k-file repo finishes in < 20 s.
+
+---
+
+## PHASE 4 — AI Investigation & Test Assistance
+
+**Goal:** specialized agents read the **evidence** from Phases 2–3, explain the impact in plain language, find what the rules missed, generate focused tests, run them safely, and produce the **Final Report**.
+
+### Agent system (`packages/agents`)
+LangGraph state machine; every node calls Claude through the **official Anthropic Python SDK** (`claude-opus-5-5`, `thinking: {type: "adaptive"}`, streaming, structured outputs via Pydantic schemas). Agents only get **tools that return evidence** — they never see the whole repo raw.
+
+| Agent | Input | Tools | Output |
+|---|---|---|---|
+| **Repository Analysis** | repo summary, hot files, clusters | `get_module`, `get_symbol`, `read_lines` | architecture brief (cached per revision) |
+| **Dependency Mapping** | changed symbols, cone | `get_callers`, `get_callees`, `find_usages`, `read_lines` | verified call paths, low-confidence edges confirmed/rejected |
+| **Impact Assessment** | diff, cone, risk factors, verified paths | `read_lines`, `get_tests_for`, `git_blame`, `git_log` | `ImpactFinding[]` (path, severity, explanation, evidence refs) |
+| **Test Generation** | findings, existing test conventions | `read_test_file`, `list_fixtures` | `TestRecommendation[]` with code + rationale |
+| **Review** | everything above | `verify_evidence(ref)` | drops claims without valid evidence, merges duplicates, writes final report + open questions |
+
+- **Grounding rule:** every finding must cite ≥ 1 `evidence_ref` (file:line @ revision); the Review agent re-checks each one and drops what doesn't resolve.
+- **Prompt-injection hygiene:** repo content is passed as quoted data, never as instructions; tools are read-only; output schemas are strict.
+- **Cost/latency controls:** prompt caching on the stable architecture brief, effort tuned per agent, per-run token budget, early exit for Low-risk diffs.
+- Streaming every step to the UI over SSE (`agent_started`, `tool_call`, `finding`, `agent_done`).
+
+### Test assistance (`packages/sandbox`)
+- **Human approval required** before any execution.
+- Docker runner: copy repo @ head + generated tests → install deps from lockfile (cached image layers) → `pytest -q --json-report` with `--network none`, read-only base FS, CPU/mem/time limits, non-root user.
+- Results stored on `test_recommendation.status` (`proposed | approved | passed | failed | errored`) with logs.
+
+### Frontend — **AI Investigation** (matches "Final Report")
+```
+✦ Investigation #87 · acme/api #142                       [Export ▾] [Re-run]
+┌ AGENT STEPS ─────────┐ ┌ FINAL IMPACT REPORT ─────────────────────────────┐
+│ ✓ Repository analysis│ │ ┌ Reach ┐ ┌ Interface ┐ ┌ Coverage ┐ ┌ Confidence┐│
+│ ✓ Dependency mapping │ │ │  23   │ │  Breaking │ │   61%    │ │   High    ││
+│ ⟳ Impact assessment  │ │ └───────┘ └───────────┘ └──────────┘ └───────────┘│
+│   ↳ read_lines …     │ │ RISK  ███████████░░░  HIGH                        │
+│ ○ Test generation    │ │ WHAT WE FOUND                                     │
+│ ○ Review             │ │ ● get_links() gained a keyword arg; 4 callers …  │
+│                      │ │ ● pagination default changes response size …     │
+│                      │ ├ GENERATED TESTS ───────────────── [Approve & run]┤
+│                      │ │ def test_get_links_default_limit(): …            │
+│                      │ ├ FINDINGS ────────────────────────────────────────┤
+│                      │ │ HIGH  src/api/feed.py:88   caller passes positional│
+│                      │ │ MED   src/jobs/export.py   relies on full list    │
+│                      │ └──────────────────────────────────────────────────┘
+└──────────────────────┘  Open questions: … · Evidence: 31 refs (all verified)
+```
+- Left: live agent timeline (expandable tool calls, durations, tokens).
+- Main: score cards, risk bar, "What we found", findings table with severity chips (click → jumps to code), generated tests with **Approve & run** → live log → pass/fail.
+- Export report as Markdown / PDF / JSON.
+- New **Tests** page: all recommendations across analyses, status filters.
+
+### Exit criteria
+- [ ] 100% of findings in the final report carry evidence that resolves to real code.
+- [ ] Hallucinated-claim rate measured on the benchmark (target < 5% of findings rejected by humans).
+- [ ] Generated tests: ≥ 60% run green on the unchanged base revision (they test real behavior), and at least some catch the seeded regressions in benchmark commits.
+- [ ] Nothing executes without an approval click; sandbox has no network.
+- [ ] End-to-end investigation on a typical PR < 3 min, cost per run tracked.
+
+---
+
+## PHASE 5 — GitHub Integration, Multi-language & Production
+
+**Goal:** Aftermath runs where developers already work (pull requests), supports more than Python, and is deployed, observable and secure.
+
+### GitHub integration
+- **GitHub App** with webhooks (`pull_request`, `push`, `installation`) → auto-analysis on PR open/sync.
+- **Check run** summary on the PR: risk level, blast radius count, top 3 findings, link to the full report.
+- **Optional review comments** on specific lines — drafted by the Review agent, posted **only after user approval** in the UI (configurable per repo).
+- PR list on the Changes page with status chips.
+
+### Multi-language
+- **Tree-sitter** adapter in `packages/analyzer` → **JavaScript / TypeScript** first (imports/exports, calls, classes), then Java/Go on demand.
+- Language support matrix in Settings; unsupported files clearly labeled.
+
+### Product completion
+- **Settings & Integrations:** GitHub connection, repo permissions, excluded paths, languages, risk-factor weights, agent effort/budget, auto-comment policy.
+- **Audit log** page: repo access, analysis runs, every agent tool call, every sandbox execution, every GitHub write.
+- **Hotspots over time:** risk & churn trends per module on the Dashboard (sparklines).
+- Explorer extras from CodeFlow: **Cycles** view, **Matrix** view, ownership (CODEOWNERS/blame) in Inspector.
+
+### Production readiness
+- Auth (GitHub OAuth sign-in), teams/workspaces, rate limits.
+- Deploy: containers for api/worker/web, managed Postgres + Redis, separate isolated sandbox host.
+- Observability: structured logs, OpenTelemetry traces (API → worker → agent → LLM call), metrics dashboard (scan time, run cost, failure rate).
+- Security pass: dependency scanning, secrets scanning, sandbox escape review, OWASP checks on API.
+- **Benchmark & eval suite in CI**: dependency precision, impact recall, evidence coverage, false-positive rate, latency — published on a `/metrics` page.
+- Docs: README, self-host guide, API reference, ADRs.
+
+### Exit criteria
+- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min.
+- [ ] No GitHub write happens without the configured approval.
+- [ ] A TypeScript repo produces a usable dependency graph and impact analysis.
+- [ ] Deployed environment with traces, audit log and benchmark numbers visible.
+
+---
+
+## 4. Data model (cumulative)
+
+```
+repository(id, provider, owner, name, default_branch, installation_id, settings_json)
+revision(id, repository_id, commit_sha, parent_sha, created_at, scanned_at)
+file(id, revision_id, path, language, content_hash, loc, parse_status, excluded_reason)
+symbol(id, file_id, name, qualified_name, kind, start_line, end_line, signature, is_public, is_test)
+dependency_edge(id, revision_id, source_symbol_id, target_symbol_id, source_file_id, target_file_id,
+                relationship_type, confidence, evidence)                      -- P2
+analysis_run(id, revision_id, base_sha, head_sha, pr_number, kind, status,
+             risk_level, risk_factors_json, started_at, completed_at, cost_usd) -- P3
+changed_symbol(id, analysis_run_id, symbol_id, change_kind)                   -- P3
+impact_finding(id, analysis_run_id, affected_path, depth, severity,
+               explanation, evidence_json, source: rules|agent, verified)     -- P3/P4
+agent_step(id, analysis_run_id, agent, tool, input_json, output_summary,
+           tokens_in, tokens_out, started_at, ended_at)                       -- P4
+test_recommendation(id, analysis_run_id, test_path, kind: existing|generated,
+                    rationale, generated_code, status, logs)                  -- P3/P4
+audit_event(id, actor, action, target, metadata_json, created_at)             -- P1
+```
+
+---
+
+## 5. Cross-cutting rules (every phase)
+
+1. **Evidence or it didn't happen** — every number, edge, finding links to code.
+2. **Repo content is untrusted input** — never instructions to agents.
+3. **Human in control** — approval before running code or writing to GitHub.
+4. **Honest uncertainty** — parse gaps, low-confidence edges, and inferred relationships are labeled.
+5. **Measure, don't claim** — the benchmark suite (started in P2, extended each phase) is the source of truth for quality numbers.
+6. **Ship a screen every phase** — each phase ends with a demo of a complete, styled page.
+
+---
+
+## 6. Risks & mitigations
+
+| Risk | Mitigation |
+|---|---|
+| Python call resolution is imprecise (dynamic dispatch) | confidence levels on edges; Dependency Mapping agent verifies low-confidence paths; fall back to file-level cone |
+| Huge graphs freeze the browser | WebGL (Sigma), server-side cluster collapse, `max nodes` cap, level-of-detail labels |
+| LLM hallucinated findings | evidence-only tools, strict schemas, Review agent verification, eval in CI |
+| LLM cost per PR | prompt caching of the architecture brief, effort tuning per agent, skip agents for Low-risk diffs |
+| Untrusted code execution | Docker with no network, non-root, read-only FS, time/CPU/mem caps, separate host in prod |
+| Scope creep (many languages early) | Python-only until P5; Tree-sitter adapter interface defined in P2 so P5 is additive |
+
+---
+
+## 7. Immediate next steps (Phase 1, week 1)
+
+1. Scaffold monorepo (`apps/api`, `apps/worker`, `apps/web`, `packages/*`, `infra/`) + Docker Compose + CI.
+2. Design tokens + AppShell (sidebar, control-plane bar, pills) in Next.js — pixel-match the reference look.
+3. DB models + migrations for `repository`, `revision`, `file`, `analysis_run`, `audit_event`.
+4. Ingestion job for public repo URLs with secret-path filtering and SSE progress.
+5. Dashboard grid wired to real data.
+
+> All metrics, file names and numbers shown in wireframes are illustrative targets, not claims about an implemented system.
