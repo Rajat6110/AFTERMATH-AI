@@ -76,7 +76,7 @@ export function Hotspots({ repoId, title, action }: { repoId: number; title?: Re
                     <bdi>{f.path}</bdi>
                   </span>
                   <Sparkline values={f.weekly} label={`${f.commits} commits over ${d.weeks} weeks`} />
-                  <span className="w-24 text-right font-mono text-[12px] whitespace-nowrap text-muted tabular-nums">
+                  <span className="w-24 text-right text-[12.5px] whitespace-nowrap text-muted tabular-nums">
                     {f.commits} commit{f.commits === 1 ? "" : "s"}
                   </span>
                   <span className="hidden w-24 text-right text-[12px] text-faint sm:inline">
