@@ -34,6 +34,9 @@ signed-in session when sign-in is configured. Writes are rate limited per user.
 
 | Method | Path | What it does |
 |---|---|---|
+| `DELETE` | `/api/github/app` | Forget an App created from the UI. Delete it on GitHub too (its settings page). |
+| `GET` | `/api/github/manifest` | The form a browser posts to GitHub to create the App in one step. |
+| `GET` | `/api/github/manifest/callback` | GitHub sends the browser back here with a one-time code for the new App's credentials. |
 | `GET` | `/api/github/status` | Github Status |
 | `POST` | `/api/github/webhook` | Webhook |
 | `GET` | `/api/investigations/{inv_id}/review-drafts` | List Drafts |

@@ -28,6 +28,10 @@ API is reachable from the internet. Investigations spend your AI provider's cred
 
 `AFTERMATH_SECRET_KEY` is generated for you. Migrations run every time the API starts.
 
+After the first deploy, open **Settings → GitHub → Create GitHub App** on the web app to
+connect pull requests: GitHub creates the App pointed at this deployment, and Aftermath
+stores its credentials (encrypted with `AFTERMATH_SECRET_KEY`, so keep that value stable).
+
 What the free tier means:
 
 - Services sleep after 15 idle minutes, and the first request then takes about a minute. The web

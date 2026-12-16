@@ -479,6 +479,11 @@ Not built yet; moved to later phases:
 
 - **Galaxy explorer:** the file graph is laid out as a spiral galaxy. The most depended-on files form the core, Louvain communities take segments of two arms, and links stay faint until a file is in focus. Motion: an intro burst, slow rotation while idle (off above 4,000 links), twinkling, and comets along focused links, blast cones and cycles. Reduced-motion preferences and a pause button turn it off.
 
+**Progress: live and verified.**
+- **GitHub App from the UI:** Settings creates the App with GitHub's manifest flow and stores its credentials encrypted (`app_config`, migration 0007). It turns on webhooks, check runs, review comments, GitHub sign-in and private repositories. Tested against a recorded GitHub: state check, conversion, encryption at rest, webhook verification with the saved secret, organisation Apps, environment precedence and disconnecting.
+- **Without Docker,** approving a generated test is refused up front, and the card offers the test to copy with the command to run it.
+- **Live audit, every feature on the deployed site:** sign-in (wrong password refused), the intro, connecting and scanning a repository, the repository page, the explorer (galaxy, inspector, ownership, source drawer, search, symbols, matrix and folder filter), change analysis by commit, comparison, open pull request (zustand #3615) and pasted diff, split diff, show on graph, an AI investigation of a commit on `event-booking-tdd-system` (153 s on the free model; the agents read the changed files and their tests and found nothing likely to break), Markdown and JSON export, the tests, agents, metrics, audit, investigations and settings pages, the phone menu and sign-out: 30 of 30 steps passed with no browser errors.
+
 Not built: teams and workspaces (one installation is one team).
 
 ### Production readiness
@@ -490,7 +495,7 @@ Not built: teams and workspaces (one installation is one team).
 - Docs: README, self-host guide, API reference, ADRs.
 
 ### Exit criteria
-- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified against a fake GitHub API only; needs a real GitHub App pointed at the deployment.
+- [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified against a recorded GitHub API; on the live site it needs the GitHub App, which is now two clicks in Settings.
 - [x] No GitHub write happens without the configured approval.
 - [x] A TypeScript repo produces a usable dependency graph and impact analysis.
 - [x] Deployed environment with traces, audit log and benchmark numbers visible. Audit log and benchmark numbers are visible on the live site. Traces are emitted when an OTLP endpoint is configured; the free deployment has none.

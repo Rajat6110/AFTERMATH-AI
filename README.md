@@ -1,6 +1,6 @@
 # Aftermath
 
-**See the blast radius of a change before it ships.**
+**See what a change can reach before it ships.**
 
 Aftermath reads a repository, maps how its files and functions depend on each other, and
 answers one question for every commit, branch or pull request: *what else could this break?*
@@ -9,11 +9,11 @@ score that shows its working, and, if you want, an AI review whose every claim i
 against the code.
 
 <p align="center">
-  <img src="docs/screenshots/galaxy.gif" alt="The dependency explorer: files appear as stars in a spiral galaxy, the most depended-on in the bright core. Selecting a file sends comets along its imports." width="400">
+  <img src="docs/screenshots/intro.gif" alt="The intro: a change goes off in the dark, its shockwave lights up the code it reaches, and the name settles." width="640">
 </p>
 
-**Live demo:** https://aftermath-web-wu84.onrender.com. Sign-in is required. It runs on a free
-tier, so the first visit after a quiet spell takes about a minute to wake up.
+**Live:** https://aftermath-web-wu84.onrender.com (sign-in required). It runs on a free tier, so
+the first visit after a quiet spell takes about a minute while the server wakes up.
 
 ## Why
 
@@ -24,100 +24,234 @@ links it to the change.
 
 ## A tour
 
-### The dependency map, as a galaxy
+<img src="docs/screenshots/explorer-galaxy.jpg" alt="Django's 300 most important files laid out as a two-armed spiral galaxy, with the most depended-on files glowing in the core." width="100%">
 
-<img src="docs/screenshots/explorer-galaxy.png" alt="Django's 300 most important files laid out as a two-armed spiral galaxy, with the most depended-on files glowing blue-white in the core." width="100%">
+**The dependency map is a galaxy.** Every Python, JavaScript and TypeScript file is a star.
+The files the rest of the code leans on most form the bright core. Groups of files that mostly
+talk to each other are strung along the spiral arms. Links stay as faint threads until you
+point at a file.
 
-Every Python, JavaScript and TypeScript file is a star.
+<img src="docs/screenshots/explorer-selected.jpg" alt="flask/app.py selected: mint comets flow in from the files that import it, violet comets flow out to the files it imports; the inspector lists importers with the source line of each." width="100%">
 
-- **Core:** the files the rest of the code leans on most sit in the bright core.
-- **Arms:** groups of files that mostly talk to each other (found with Louvain community
-  detection) are strung along the spiral arms.
-- **Links:** links stay as faint threads until you point at a file.
-- **Motion:** the galaxy forms with a short burst, turns slowly while you aren't interacting,
-  and twinkles. A play/pause button turns the motion off, and it stays off for anyone who has
-  asked their system to reduce motion.
+**Pick a file and its connections light up.** Mint comets stream in from the files that import
+it, and violet comets stream out to the files it uses. The inspector shows every link with the
+exact line that creates it, who owns the file, and which tests reach it.
 
-<img src="docs/screenshots/explorer-selected.png" alt="flask/app.py selected: mint comets flow in from the files that import it, violet comets flow out to the files it imports; the inspector lists importers, ownership and tests." width="100%">
+<img src="docs/screenshots/change-analysis.jpg" alt="Analysis of a zustand commit: changed symbols with old and new signatures, the blast radius and a risk score broken into six factors." width="100%">
 
-**Pick a file and its connections light up.**
+**Every change gets a blast radius.** Changed lines become changed functions and classes. The
+cone of affected files follows imports, calls, subclassing, decorators, pytest fixtures and
+barrel re-exports. Risk is scored from six factors, each showing its points and why.
 
-- **Comets:** mint comets stream in from the files that import it, and violet comets stream out
-  to the files it uses.
-- **Inspector:** shows every link with the exact source line behind it, who owns the file
-  (CODEOWNERS and git history), and which tests reach it.
+<img src="docs/screenshots/explorer-blast.jpg" alt="The blast cone of a zustand commit on the galaxy: the changed file glows red, affected files orange, with comets travelling outward." width="100%">
+
+**And the blast shows on the map**, travelling outward from the change.
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/screenshots/explorer-matrix.png" alt="Dependency matrix of Django's folders, with folders that depend on each other in amber."></td>
-    <td width="50%"><img src="docs/screenshots/dashboard.png" alt="Dashboard with hotspot sparklines and recent change analyses."></td>
+    <td width="50%"><img src="docs/screenshots/explorer-matrix.jpg" alt="Dependency matrix of Django's folders, with folders that depend on each other in amber."></td>
+    <td width="50%"><img src="docs/screenshots/dashboard.jpg" alt="The dashboard: a one-line summary, hotspot sparklines and recent change analyses."></td>
   </tr>
   <tr>
-    <td><b>Matrix view.</b> Dependencies between folders, ordered so the most depended-on come last. Folders that depend on each other show in amber.</td>
-    <td><b>Hotspots.</b> Files that change often <i>and</i> that much of the code depends on, with weekly commit sparklines and risk per week.</td>
+    <td>The matrix: which folders depend on which, with tangles in amber.</td>
+    <td>The dashboard: what is being watched, hotspots, and recent analyses.</td>
   </tr>
 </table>
 
-### Change analysis
+## Using Aftermath, feature by feature
 
-<img src="docs/screenshots/change-analysis.png" alt="Analysis of a zustand commit: changed symbols with old and new signatures, a blast radius dial and a risk score broken into six factors." width="100%">
+What works on the free live deployment, and what needs a one-time step from you:
 
-Pick a commit, compare two branches, choose an open pull request, or paste a diff.
-
-1. **Changed symbols.** Changed lines are mapped to the functions, classes and methods they
-   belong to. Each change is classified: added, removed, renamed, signature changed, body
-   changed, moved, or cosmetic (comments and formatting never count as impact).
-2. **The blast cone.** Aftermath walks the dependency graph backwards from what changed:
-   imports, calls, subclassing, decorator registration, pytest fixtures and barrel re-exports.
-   Every affected file shows the shortest chain back to the change, with the source line of each
-   link. Links that are guessed rather than resolved are labelled *inferred*.
-3. **Risk.** Low, medium or high, from six scored factors: reach, interface change, shared
-   module, test coverage gap, churn and analysis confidence. Each factor shows its points and why.
-4. **Tests to run.** The nearest tests first, with a command you can copy.
-
-<img src="docs/screenshots/explorer-blast.png" alt="The blast cone of a zustand commit on the galaxy: the changed file glows red, affected files orange, with comets travelling outward along the links." width="100%">
-
-**Show on graph** puts the cone on the galaxy: the changed file glows red, affected files turn
-orange, and comets travel from the change out to everything it can reach.
-
-### AI investigation, with every claim checked
-
-*Investigate with AI* runs five agents over an analysed change:
-
-| Agent | What it does |
+| Feature | On the live site |
 |---|---|
-| Repository analysis | Writes an architecture brief, cached per revision |
-| Dependency mapping | Reads the code behind each link and confirms or rejects it |
-| Impact assessment | Reports concrete consequences of the change |
-| Test generation | Writes up to three tests |
-| Review | Drops unsupported claims and writes the summary |
+| Sign-in, repositories, explorer, matrix, change analysis (commit, compare, pull request, diff), risk, recommended tests, hotspots, metrics, audit log | Works |
+| AI investigation | Works, with OpenRouter's free model. Free models allow 50 requests a day, which is one or two investigations; add $10 of OpenRouter credit for 1,000 a day, or set a Gemini or Groq key |
+| Running generated tests | Needs a host with Docker. The free host has none, so each test offers **Copy test** with the command to run it yourself |
+| Pull request check runs, review comments, sign in with GitHub, private repositories | Needs the GitHub App: **Settings → Create GitHub App**, two clicks (see [Pull requests on GitHub](#pull-requests-on-github)) |
 
-The agents only have read-only tools that return code with its file and line. **Grounding is
-enforced in code, not trusted to the model:** every reference (file, line, side of the change,
-exact text) is checked against the repository, and a finding with no matching reference is
-removed and listed with the reason. Eleven providers work: Anthropic, OpenAI, Gemini,
-OpenRouter, Groq, Together, DeepSeek, Mistral, Fireworks, local models through Ollama, and any
-OpenAI-compatible endpoint.
+### Signing in
 
-Generated tests never run until a person approves them. They then run in Docker on both sides
-of the change: no network, read-only files, resource limits and a non-root user. The result
-says whether the test **catches** the change, **guards** existing behaviour, or is broken.
+<img src="docs/screenshots/sign-in.jpg" alt="The sign-in page: a field of stars where a change sends out rings, with the headline and the password form." width="100%">
 
-### Pull requests
+1. Open the site and enter the password (the server's `AFTERMATH_AUTH_PASSWORD`). Once the
+   GitHub App exists, **Sign in with GitHub** works too, for the accounts you allow.
+2. The first page of each browser session plays a short intro. Click or press any key to skip it.
+3. Sign out with the arrow next to your name, top right.
 
-A GitHub App analyses every pull request on a connected repository. If the repository allows
-it, Aftermath posts a check run with the risk, the blast radius, the top findings and the tests
-to run. It also drafts review comments on specific lines, which a person edits and posts one
-click at a time. Every GitHub write is off until someone turns it on, and every write is
-audited.
+### Connecting a repository
 
-### Measured, not claimed
+<img src="docs/screenshots/connect.jpg" alt="The Connect a repository dialog, cloning with live progress." width="100%">
 
-<img src="docs/screenshots/metrics.png" alt="The metrics page: benchmark precision and recall bars, hand-recorded measurements with targets, and live timings." width="100%">
+1. On **Overview**, press **Connect repository**.
+2. Type `owner/name` or a GitHub URL, optionally a branch, and press **Connect and scan**.
+3. Watch the scan: clone, read the tree, parse, map the dependencies. Press **Open repository**
+   when it finishes, or **Keep scanning in background**.
 
-The test suite checks the analyzers against hand-labelled benchmark repositories and fails if
-the scores drop. The **Metrics** page shows those scores, the measurements taken by hand, and
-live timings, failure rates and AI cost.
+Secret-looking files (`.env`, keys, credentials) are listed but never read. Vendored folders,
+generated files, binaries and very large files are skipped, each with a reason. Private
+repositories need the GitHub App installed on them, or a read-only token in
+`AFTERMATH_GITHUB_TOKEN`.
+
+### The dashboard
+
+**Overview** opens with a sentence: how many repositories, files, lines and languages are
+being watched. Below it:
+
+- **Hotspots:** files that change often *and* that other files depend on, with a weekly
+  sparkline of commits. Pick another repository from the menu. Click a file to open it in the
+  explorer.
+- **Change analyses per week**, with high-risk ones in red.
+- **Recent change analyses** and every repository's card.
+
+### A repository's page
+
+<img src="docs/screenshots/repository.jpg" alt="A repository page: languages, file tree, hotspots, contributors and recent commits." width="100%">
+
+- Browse the **file tree**; click a file to read it.
+- See languages, contributors, recent commits and what was left out.
+- **Re-scan** after new commits. **Remove** deletes the repository and its index.
+- The **GitHub** card sets what Aftermath may write to this repository's pull requests.
+
+### Exploring the dependency map
+
+Open **Explorer** and pick a repository at the top right.
+
+<p align="center">
+  <img src="docs/screenshots/galaxy.gif" alt="The galaxy forming, then a file selected with comets flowing along its links." width="400">
+</p>
+
+- **Move around:** drag to pan, scroll to zoom, or use the buttons at the bottom right. The
+  last button pauses the motion.
+- **Select a file:** click a star or one of the **Hot files**. The inspector lists who imports
+  it, what it imports, external packages, the tests that reach it, its symbols, and its
+  **ownership** (the CODEOWNERS rule and the people who changed it most).
+- **See the code behind a link:** click any evidence line; the source opens at that line.
+
+  <img src="docs/screenshots/source-drawer.jpg" alt="The source drawer open at the line that creates a dependency." width="100%">
+
+- **Search:** type a file, class or function name and pick a result.
+- **Symbols:** switch from **Files** to **Symbols** for the graph of functions and classes.
+- **Matrix:** see which folders depend on which. Folders that depend on each other are amber.
+  Click a folder to show only its files on the graph.
+- **Cycles:** files that import each other. Turn on **Cycles** to light them up, or pick one
+  from the **Import cycles** list.
+- **Tests** shows or hides test files; **Top 300** sets how many files to draw (up to 3,000).
+
+### Analysing a change
+
+<img src="docs/screenshots/changes.jpg" alt="The Changes page: pick a repository, then a commit, a comparison, a pull request or a pasted diff; recent analyses on the right." width="100%">
+
+On **Changes**, pick a repository, then one of four ways in:
+
+1. **Commit:** click one of the recent commits, or type a commit sha and press **Analyse commit**.
+2. **Compare:** two branches or commits, base and head.
+3. **Pull request:** pick an open pull request on GitHub.
+4. **Paste diff:** paste a unified diff (`git diff` output) and press **Analyse diff**.
+
+The result shows:
+
+- **Changed code:** each changed function, class or method, and what kind of change it is.
+  Cosmetic edits (comments, formatting) never count as impact.
+- **Blast radius:** how many files are reached, how far away, and how many tests to run.
+- **Risk:** low, medium or high, from six scored factors, each with its reason.
+- **Affected files:** each with the shortest chain back to the change and the line behind
+  every link. Guessed links are labelled *inferred*.
+- **Recommended tests,** nearest first, with a command to copy.
+- **Diff:** switch between **Unified** and **Split**.
+- **Show on graph:** opens the explorer with the cone drawn on the galaxy.
+
+From the explorer, the **Blast a diff** card analyses a recent commit in one click.
+
+### Investigating with AI
+
+<img src="docs/screenshots/investigation.jpg" alt="An investigation of a live commit: five agents in order with their tool calls, then the report's score cards." width="100%">
+
+1. On a change analysis, press **Investigate with AI**. The arrow next to it picks the provider
+   and model for this run.
+2. Watch five agents work in order: repository analysis, dependency mapping, impact
+   assessment, test generation and review. Every tool call they make is listed live.
+3. Read the report: score cards, a headline, findings with their evidence (click a reference
+   to see the code before and after), open questions, and any claims that were removed
+   because their evidence did not match the code.
+
+   <img src="docs/screenshots/investigation-report.jpg" alt="The report: risk from the rules engine, the summary, findings and open questions." width="100%">
+
+4. Mark each finding **Right** or **Wrong**. The share marked wrong is the agents' measured
+   mistake rate, on the **Agents** page.
+5. **Export** the report as Markdown, JSON or PDF (print). **Re-run** starts a fresh one.
+
+When the agents find nothing likely to break, the report says so. A low-risk change often
+ends that way.
+
+### Generated tests
+
+<img src="docs/screenshots/tests.jpg" alt="The Generated tests page." width="100%">
+
+Investigations propose up to three tests for what they find. They appear on **Tests** and on
+the investigation.
+
+- **Read the test** before anything else.
+- With Docker on the server, **Approve & run** runs it once before and once after the change,
+  with no network, a read-only file system and a time limit. The result says whether it
+  **catches** the change, **guards** existing behaviour, or is broken.
+- Without Docker (as on the free host), **Copy test** copies it, and the card shows where to
+  save it and the command to run it in your own clone.
+- **Reject** removes a test you don't want.
+
+### Pull requests on GitHub
+
+<img src="docs/screenshots/settings.jpg" alt="Settings: the GitHub card with three steps, Create GitHub App, install it, choose what Aftermath may write." width="100%">
+
+1. In **Settings → GitHub**, press **Create GitHub App** (optionally for an organization).
+   GitHub shows the App with the right permissions and the webhook already pointing at
+   Aftermath; confirm, and you come back automatically.
+2. Press **Install on GitHub** and choose the repositories. Private repositories can then be
+   connected and scanned too. Sign in with GitHub is on for the account that created the App.
+3. On each repository's page, in the **GitHub** card, choose what Aftermath may write:
+
+   <img src="docs/screenshots/repo-github.jpg" alt="A repository's GitHub card with switches for check runs, review comments and failing on high risk." width="100%">
+
+   - **Post a check run on pull requests:** risk, blast radius, top findings and tests to run.
+   - **Allow review comments you approve.**
+   - **Fail the check on high risk.**
+
+   Everything is off until you turn it on.
+4. Every new or updated pull request is analysed automatically. On an investigation of a
+   pull request, **Draft comments from findings** writes line comments; edit them and press
+   **Post to pull request**, one at a time.
+
+On a free host that sleeps, the first webhook after a quiet spell can time out. Use
+**Redeliver** in the App's Advanced settings on GitHub.
+
+### Agents, metrics, audit log and settings
+
+- **Agents:** what each agent does, its tools, average time and cost, and the mistake rate
+  from your Right/Wrong marks.
+
+  <img src="docs/screenshots/agents.jpg" alt="The Agents page: the five agents in order with their tools and averages, and the human review panel." width="100%">
+
+- **Metrics:** benchmark scores, hand-recorded measurements with their targets, and live
+  timings, failure rates and AI cost.
+- **Audit log:** every repository access, scan, analysis, sandbox run, GitHub write and
+  sign-in, newest first.
+
+  <img src="docs/screenshots/audit-log.jpg" alt="The audit log." width="100%">
+
+- **Settings:** GitHub, AI providers (which have keys, and their default models), what is
+  never read or skipped, and what each language supports.
+
+### On a phone
+
+<img src="docs/screenshots/mobile-menu.jpg" alt="The phone menu open over the dashboard." width="300" align="right">
+
+The sidebar becomes a menu button in the top bar. Every page works at phone width; the
+explorer is easiest on a larger screen.
+
+<br clear="right">
+
+## Measured, not claimed
+
+<img src="docs/screenshots/metrics.jpg" alt="The metrics page: benchmark precision and recall bars, hand-recorded measurements with targets, and live timings." width="100%">
 
 | Measurement | Result | Target |
 |---|---|---|
@@ -127,10 +261,11 @@ live timings, failure rates and AI cost.
 | Mutation test on Aftermath's own code (held-out sample) | 97.3% of failing tests recommended | ≥ 85% |
 | Change analysis on Django (2,944 files, 59-file diff) | 5.4 s | < 20 s |
 | AI references verified (2 real investigations) | 39 of 39 | all |
-| AI investigation time on a free model | 207–230 s | < 180 s (missed) |
+| AI investigation time, free model | 153 s on the live site; 207–230 s in two earlier runs | < 180 s |
 | Generated tests green before the change | 2 of 4, none catching it | ≥ 60% (missed) |
 
-The two misses are real; [ROADMAP.md](ROADMAP.md) explains them and what changed since.
+The test suite checks the analyzers against hand-labelled benchmark repositories and fails if
+the scores drop. [ROADMAP.md](ROADMAP.md) explains the misses and what changed since.
 
 ## How it works
 
@@ -154,15 +289,19 @@ flowchart LR
   API or on a Redis worker (arq).
 - **Analysis:** Python's own `ast` parser for Python; tree-sitter for JavaScript and
   TypeScript, with tsconfig paths, monorepo workspaces and barrel files.
+- **AI:** eleven providers (Anthropic, OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek,
+  Mistral, Fireworks, Ollama and any OpenAI-compatible endpoint). Agents have read-only tools,
+  and every evidence reference is checked against the repository before a person sees it.
 - **Web:** Next.js, React, Tailwind CSS and TanStack Query; Sigma.js with graphology for the
-  galaxy; Motion and Lenis for animation and smooth scrolling; Geist Sans and Geist Mono type on
-  a true black theme.
+  galaxy; Motion and Lenis for animation and smooth scrolling. Type is GitHub's Mona Sans and
+  Hubot Sans with Geist Mono for code, on a true black theme.
 - **Safety:** read-only bare clones, secret files listed but never read, sign-in with rate
-  limits, an audit log, and an approval gate in front of anything that runs code.
+  limits, an audit log, encrypted GitHub App credentials, and an approval gate in front of
+  anything that runs code.
 
 Design decisions are written up in [docs/adr](docs/adr/).
 
-## Run it
+## Run it yourself
 
 **Everything, with Docker:**
 
@@ -170,8 +309,7 @@ Design decisions are written up in [docs/adr](docs/adr/).
 docker compose up --build
 ```
 
-Then open http://localhost:3000. To read private repositories, set `AFTERMATH_GITHUB_TOKEN` to
-a read-only token. To use AI investigation, set one provider's key, for example
+Then open http://localhost:3000. To use AI investigation, set one provider's key, for example
 `AFTERMATH_OPENROUTER_API_KEY` and `AFTERMATH_AI_PROVIDER=openrouter`.
 
 | Guide | What's in it |
@@ -195,9 +333,8 @@ render.yaml  free-tier deployment blueprint
 
 ## Status
 
-All five phases are built. Still open:
+All five phases are built, and every feature above was checked on the live site. Still open:
 
-- Running the GitHub App against real pull requests. It's tested end to end against a
-  recorded GitHub, not yet live.
+- A GitHub App pointed at the live site, which you create in **Settings** (two clicks).
 - Teams and workspaces. One installation is one team.
-- Re-measuring AI investigation time and test quality on a paid model.
+- Generated-test quality on a stronger model.

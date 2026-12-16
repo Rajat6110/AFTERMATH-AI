@@ -105,6 +105,14 @@ Everything Aftermath does today, in detail. The [README](../README.md) has the o
   The result says whether the test catches the change (passes before, fails after), guards
   behaviour (passes on both), or is broken.
 - **GitHub App** (pull requests).
+  - **Set up from the UI:** Settings → GitHub → *Create GitHub App* uses GitHub's manifest flow.
+    GitHub creates the App with the right permissions (checks and pull requests write; contents
+    and metadata read), its webhook pointing at this deployment, and an OAuth callback for
+    sign-in. The credentials are saved in the database, secrets encrypted with a key derived
+    from `AFTERMATH_SECRET_KEY`; values from the environment always win. *Install on GitHub*
+    picks the repositories; *Disconnect* forgets an App created this way.
+  - The App also turns on **Sign in with GitHub** for the account that created it, and its
+    installation token clones and lists pull requests of **private repositories**.
   - A signed webhook (`/api/github/webhook`) analyses every opened or updated pull request on a
     connected repository, and rescans after a push to the default branch.
   - With the repository's permission, Aftermath posts a **check run**: risk, blast radius, the
@@ -114,6 +122,12 @@ Everything Aftermath does today, in detail. The [README](../README.md) has the o
   - Every GitHub write is off per repository until someone turns it on (repository page →
     GitHub), and every write and webhook is in the audit log. Without an App,
     `AFTERMATH_GITHUB_TOKEN` is used.
+- **Without Docker** (free hosts), approving a test is refused with the reason, and each test
+  card offers *Copy test* with the file path and the command to run it in your own clone.
+- **Intro and sign-in:** each browser session opens with a short intro: a change goes off, its
+  shockwave lights up the code it reaches, the name settles and the app is revealed. Any key or
+  click skips it, and it is off for reduced motion. The sign-in page shows the same shockwave
+  field.
 - **Agents** (`/agents`): what each agent does, its tools and effort, average time and cost, and the
   human-review mistake rate.
 - **Explorer extras**:

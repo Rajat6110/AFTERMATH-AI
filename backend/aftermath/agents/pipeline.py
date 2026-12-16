@@ -522,11 +522,12 @@ def _run(
             # Tests are a bonus: keep the investigation going without them.
             log.warning("test generation failed: %s", exc)
     else:
-        why = (
-            "No finding survived evidence checks."
-            if not drafts
-            else "Token budget kept for the review."
-        )
+        if drafts:
+            why = "Token budget kept for the review."
+        elif rejected:
+            why = "No finding survived evidence checks."
+        else:
+            why = "Nothing likely to break, so there is nothing to test."
         agents["test_generation"] = {"status": "skipped", "reason": why}
         emit("agent_skipped", "test_generation", {"reason": why})
 

@@ -131,7 +131,11 @@ function Report({ inv, onOpen }: { inv: InvestigationDetail; onOpen: (t: SourceT
         </div>
         {inv.findings.length === 0 ? (
           <p className="py-4 text-[13.5px] text-muted">
-            {r.early_exit ? "The change does not touch code other code uses." : "No finding survived the evidence checks."}
+            {r.early_exit
+              ? "The change does not touch code other code uses."
+              : rejected.length
+                ? "No finding survived the evidence checks; the removed claims are listed below."
+                : "The agents read the changed code and its callers and found nothing this change is likely to break."}
           </p>
         ) : (
           <ul>
