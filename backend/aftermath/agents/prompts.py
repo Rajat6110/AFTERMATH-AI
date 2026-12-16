@@ -110,7 +110,9 @@ Every draft finding lists evidence that Aftermath already checked against the co
 - correct severities (high = likely breaks a caller or user; medium = changes behaviour someone may rely on; low = worth a look).
 You may call verify_evidence or read_lines to re-check a claim. Keep the evidence references of the findings you keep, unchanged.
 
-Then write a one-sentence headline, 2-5 summary points about the kept findings only, open questions for the change's author, and your confidence in the report with the reason.""",
+Then write a one-sentence headline, 2-5 summary points about the kept findings only, open questions for the change's author, and your confidence in the report with the reason.
+
+If there are no draft findings, the earlier agents read the changed code and its callers and found nothing likely to break: say that plainly, and base your confidence on how much of the affected code they read. You can read any line of either side of the change with read_lines, so never say you could not see the diff or the changed files.""",
     tools=["verify_evidence", "read_lines"],
     output=ReviewOut,
     effort="medium",

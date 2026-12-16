@@ -261,7 +261,10 @@ export default function InvestigationPage() {
         <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0 max-w-3xl">
             <p className="text-[13px] text-muted">Investigation {inv.id}</p>
-            <h1 className="mt-1 text-[26px] leading-tight font-semibold tracking-tight text-ink">
+            <h1
+              className="mt-1 line-clamp-2 text-[22px] leading-tight font-semibold tracking-tight text-ink sm:text-[26px]"
+              title={inv.analysis ? analysisTitle(inv.analysis) : (inv.analysis_title ?? undefined)}
+            >
               {inv.analysis ? analysisTitle(inv.analysis) : inv.analysis_title}
             </h1>
             <p className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[13px] text-muted">
