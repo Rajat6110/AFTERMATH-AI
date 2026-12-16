@@ -53,3 +53,15 @@ and cost. `--scripted` runs it free with the test agents, to check the script it
 AFTERMATH_ANTHROPIC_API_KEY=... backend/.venv/bin/python benchmarks/investigation_eval.py \
   --run-tests --out investigation-eval.json
 ```
+
+## Checking a deployment
+
+`web/e2e/live-audit.cjs` signs in to a deployed Aftermath and goes through every feature in a
+real browser, printing pass or fail for each step:
+
+```bash
+cd web
+PW=your-sign-in-password node e2e/live-audit.cjs
+BASE=https://your-host PW=your-sign-in-password AI=1 node e2e/live-audit.cjs   # with an AI investigation
+```
+
