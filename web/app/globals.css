@@ -1,5 +1,7 @@
 @import "tailwindcss";
 @import "lenis/dist/lenis.css";
+@import "@fontsource-variable/mona-sans";
+@import "@fontsource-variable/hubot-sans/wdth.css";
 
 /*
  * Aftermath: an observatory at night. A true black page; surfaces lifted only by hairlines of
@@ -23,7 +25,10 @@
   --color-ok: #5bd39a;
   --color-info: #b49cff;
 
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  /* GitHub's type family, for a tool that lives on GitHub: Mona Sans for reading, its wide
+     companion Hubot Sans for titles, Geist Mono for code. */
+  --font-sans: "Mona Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Hubot Sans Variable", "Mona Sans Variable", ui-sans-serif, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
 
   --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
@@ -35,7 +40,7 @@ body {
   background: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
-  font-feature-settings: "ss01", "cv11";
+  font-feature-settings: "ss01", "ss02";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -44,7 +49,14 @@ body {
 h1,
 h2,
 h3 {
-  letter-spacing: -0.015em;
+  letter-spacing: -0.01em;
+}
+
+/* Titles: Hubot Sans, set wide. */
+.font-display {
+  font-family: var(--font-display);
+  font-stretch: 118%;
+  font-variation-settings: "wdth" 118;
 }
 
 ::selection {
@@ -121,5 +133,15 @@ textarea {
   main {
     max-width: none !important;
     padding: 0 !important;
+  }
+}
+
+/* The intro plays once per session; an inline script marks <html> when it should not. */
+.intro-seen .intro-overlay {
+  display: none;
+}
+@media print {
+  .intro-overlay {
+    display: none;
   }
 }

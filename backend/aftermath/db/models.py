@@ -453,3 +453,16 @@ class ReviewDraft(Base):
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class AppConfig(Base):
+    """Settings saved from the UI, such as a GitHub App created with the manifest flow.
+
+    Secret values are encrypted with a key derived from AFTERMATH_SECRET_KEY.
+    """
+
+    __tablename__ = "app_config"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

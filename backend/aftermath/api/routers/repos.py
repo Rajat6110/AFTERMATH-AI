@@ -45,6 +45,11 @@ def _start_scan(db: Session, repo: Repository) -> AnalysisRun:
     )
     if active:
         return active
+    if repo.provider == "github" and repo.installation_id is None:
+        # With the GitHub App installed on the repository, private repositories clone too.
+        from aftermath.github.client import find_installation
+
+        repo.installation_id = find_installation(repo.owner, repo.name)
     run = AnalysisRun(repository_id=repo.id, kind="scan", message="Queued")
     db.add(run)
     audit.record(db, "repo.scan.requested", repo.full_name, actor=ACTOR)

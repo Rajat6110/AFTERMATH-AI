@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
+import { Intro } from "./Intro";
 import { Sidebar } from "./Sidebar";
 import { TopBar } from "./TopBar";
 
@@ -11,6 +12,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (path.startsWith("/login")) return <main className="min-h-screen">{children}</main>;
   return (
     <div className="flex min-h-screen">
+      <Intro />
       <Sidebar />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar />

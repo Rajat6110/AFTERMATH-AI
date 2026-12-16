@@ -40,7 +40,10 @@ def password_enabled(s: Settings | None = None) -> bool:
 
 
 def github_enabled(s: Settings | None = None) -> bool:
+    from aftermath.github import stored
+
     s = s or get_settings()
+    stored.apply(s)
     return bool(s.github_oauth_client_id and s.github_oauth_client_secret)
 
 

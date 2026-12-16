@@ -36,6 +36,9 @@ function check(cond, msg) {
   fs.mkdirSync(OUT, { recursive: true });
   const browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  // The once-per-session intro is checked on its own below; the rest of the run skips it.
+  const skipIntro = () => sessionStorage.setItem("aftermath.intro", "1");
+  await page.addInitScript(skipIntro);
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -222,6 +225,7 @@ function check(cond, msg) {
   const inv = fx.investigation;
   const json = (body) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
   const stubbed = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+  await stubbed.addInitScript(skipIntro);
   stubbed.on("pageerror", (e) => errors.push(String(e)));
   await stubbed.route(`**/api/investigations/${inv.id}`, (r) => r.fulfill(json(inv)));
   await stubbed.route(`**/api/investigations/${inv.id}/events**`, (r) => r.fulfill(json(fx.events)));
@@ -286,6 +290,18 @@ function check(cond, msg) {
   // The 422 is the deliberate invalid-URL request above.
   const real = errors.filter((e) => !e.includes("favicon") && !e.includes("status of 422"));
   check(real.length === 0, `no browser errors (${real.join(" | ")})`);
+  // The intro: plays on a fresh session, clears itself, and does not replay on the next page.
+  const fresh = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await fresh.goto(BASE);
+  await fresh.locator(".intro-overlay").waitFor({ state: "visible", timeout: 10000 });
+  check(true, "intro plays when a session starts");
+  await fresh.locator(".intro-overlay").waitFor({ state: "detached", timeout: 15000 });
+  check(true, "intro clears itself");
+  await fresh.reload();
+  await fresh.waitForTimeout(800);
+  check(!(await fresh.locator(".intro-overlay").isVisible()), "intro does not replay in the same session");
+  await fresh.close();
+
   await browser.close();
   console.log("Smoke test passed (phases 1 to 5)");
 })().catch((e) => {

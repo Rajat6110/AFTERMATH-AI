@@ -2,8 +2,9 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { Settings } from "lucide-react";
+import { GitHubAppCard } from "@/components/github/GitHubAppCard";
 import { AiProvidersCard } from "@/components/investigations/AiProvidersCard";
-import { Card, PageHeader, Pill, StatRow } from "@/components/ui/primitives";
+import { Card, PageHeader, StatRow } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
 
@@ -33,56 +34,17 @@ function Patterns({ items }: { items: string[] }) {
 
 export default function SettingsPage() {
   const { data } = useQuery({ queryKey: ["settings"], queryFn: () => api.get<SettingsView>("/api/settings") });
-  const gh = useQuery({
-    queryKey: ["github-status"],
-    queryFn: () =>
-      api.get<{ app_configured: boolean; webhook_secret_configured: boolean; webhook_url: string }>("/api/github/status"),
-  });
   return (
     <>
       <PageHeader
         section="System"
         icon={<Settings size={26} />}
         title="Settings"
-        description="How this server connects to GitHub and to AI providers, and what it refuses to read. These values come from server environment variables."
+        description="How this server connects to GitHub and to AI providers, and what it refuses to read."
       />
       {data && (
         <div className="grid gap-5 lg:grid-cols-2">
-          <Card title="GitHub">
-            <StatRow
-              label="Access token"
-              value={
-                data.github_token_configured ? (
-                  <Pill tone="ok">configured</Pill>
-                ) : (
-                  <Pill tone="muted">not set</Pill>
-                )
-              }
-            />
-            <StatRow
-              label="GitHub App"
-              value={gh.data?.app_configured ? <Pill tone="ok">configured</Pill> : <Pill tone="muted">not set</Pill>}
-            />
-            <StatRow
-              label="Pull request webhooks"
-              value={gh.data?.webhook_secret_configured ? <Pill tone="ok">on</Pill> : <Pill tone="muted">off</Pill>}
-              hint={gh.data?.webhook_secret_configured ? gh.data.webhook_url : undefined}
-            />
-            <StatRow label="Allowed hosts" value={data.allowed_git_hosts.join(", ")} />
-            <StatRow label="Local repositories" value={data.allow_local_repos ? "allowed (dev)" : "blocked"} />
-            <p className="mt-3 text-xs leading-relaxed text-muted">
-              Public repositories work without a token. For private ones, set{" "}
-              <code className="text-ink">AFTERMATH_GITHUB_TOKEN</code> to a fine-grained token with
-              read-only Contents and Metadata access on only the repositories you want analysed.
-            </p>
-            <p className="mt-2 text-xs leading-relaxed text-muted">
-              For pull request check runs and review comments, create a GitHub App with Checks and Pull requests write access,
-              subscribe it to Pull request, Push and Installation events, and set{" "}
-              <code className="text-ink">AFTERMATH_GITHUB_APP_ID</code>,{" "}
-              <code className="text-ink">AFTERMATH_GITHUB_APP_PRIVATE_KEY</code> and{" "}
-              <code className="text-ink">AFTERMATH_GITHUB_WEBHOOK_SECRET</code>. Each repository then chooses which writes to allow.
-            </p>
-          </Card>
+          <GitHubAppCard tokenConfigured={data.github_token_configured} />
           <Card title="Ingestion">
             <StatRow label="Job runner" value={data.job_backend} />
             <StatRow label="History depth" value={`${data.clone_depth} commits`} />

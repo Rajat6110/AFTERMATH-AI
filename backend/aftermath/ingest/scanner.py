@@ -29,6 +29,19 @@ from aftermath.ingest.languages import detect_language, is_code
 log = logging.getLogger(__name__)
 
 
+def clone_token(installation_id: int | None, settings: Settings) -> str | None:
+    """The GitHub App's installation token when the App is installed on the repository, so
+    private repositories clone; otherwise the server's personal token, if any."""
+    if installation_id:
+        from aftermath.github.client import GitHubError, token_for
+
+        try:
+            return token_for(installation_id, settings)
+        except GitHubError:
+            log.warning("no installation token for installation %s", installation_id)
+    return settings.github_token
+
+
 def repo_path(settings: Settings, repository_id: int) -> Path:
     return settings.repos_dir / f"{repository_id}.git"
 
@@ -54,13 +67,13 @@ def ensure_clone(settings: Settings, repository_id: int) -> Path:
             repo = s.get(Repository, repository_id)
             if repo is None:
                 return dest
-            url, branch = repo.url, repo.default_branch
+            url, branch, installation = repo.url, repo.default_branch, repo.installation_id
         log.info("clone of repository %s is missing; cloning it again", repository_id)
         git.clone_or_update(
             url,
             dest,
             branch,
-            settings.github_token,
+            clone_token(installation, settings),
             settings.clone_depth,
             settings.clone_timeout_seconds,
         )
@@ -112,9 +125,10 @@ def run_scan(run_id: int, settings: Settings | None = None) -> None:
         run.started_at = datetime.now(UTC)
         run.message = f"Cloning {repo.full_name}"
         repository_id, url, branch = repo.id, repo.url, repo.default_branch
+        installation = repo.installation_id
 
     try:
-        _scan(run_id, repository_id, url, branch, settings, progress)
+        _scan(run_id, repository_id, url, branch, settings, progress, installation)
     except Exception as exc:  # noqa: BLE001 — any failure ends the run, with a reason
         log.exception("scan %s failed", run_id)
         with session_scope() as s:
@@ -143,13 +157,14 @@ def _scan(
     branch: str | None,
     settings: Settings,
     progress: Progress,
+    installation: int | None = None,
 ) -> None:
     dest = repo_path(settings, repository_id)
     fetched_branch = git.clone_or_update(
         url,
         dest,
         branch,
-        settings.github_token,
+        clone_token(installation, settings),
         settings.clone_depth,
         settings.clone_timeout_seconds,
     )

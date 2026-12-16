@@ -160,29 +160,24 @@ export function ProgressBar({ value, tone = "accent" }: { value: number; tone?: 
 export function PageHeader({
   section,
   title,
-  icon,
   description,
   actions,
 }: {
   section: string;
   title: ReactNode;
+  /** Kept for callers; titles no longer carry an icon. */
   icon?: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4" data-section={section}>
+    <div className="mb-9 flex flex-wrap items-end justify-between gap-x-6 gap-y-4" data-section={section}>
       <div className="max-w-3xl">
-        <h1 className="flex items-center gap-3 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[32px]">
-          {icon && (
-            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line-strong bg-panel text-accent [&_svg]:h-5 [&_svg]:w-5">
-              {icon}
-            </span>
-          )}
+        <h1 className="font-display text-[30px] leading-[1.05] font-semibold text-ink sm:text-[40px]">
           {title}
         </h1>
         {description && (
-          <p className="mt-3 max-w-[68ch] text-[15px] leading-relaxed text-muted">{description}</p>
+          <p className="mt-3.5 max-w-[66ch] text-[15px] leading-relaxed text-muted">{description}</p>
         )}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}

@@ -21,6 +21,15 @@ const SORTS: Record<Sort, (a: Repo, b: Repo) => number> = {
   size: (a, b) => (b.stats.loc ?? 0) - (a.stats.loc ?? 0),
 };
 
+/** A number in the summary sentence: bright, counting up the first time it appears. */
+function Num({ value, fmt = String }: { value: number; fmt?: (n: number) => string }) {
+  return (
+    <span className="font-display font-semibold text-ink">
+      <AnimatedNumber value={value} format={(n) => fmt(Math.round(n))} />
+    </span>
+  );
+}
+
 export default function OverviewPage() {
   const [open, setOpen] = useState(false);
   const [q, setQ] = useState("");
@@ -59,25 +68,19 @@ export default function OverviewPage() {
       />
 
       {o && o.repositories > 0 && (
-        <dl className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-5">
-          {(
-            [
-              ["Repositories indexed", o.ready, `of ${o.repositories}`, String],
-              ["Files indexed", o.files_indexed, "", compact],
-              ["Lines of text", o.loc, "", compact],
-              ["Code languages", o.languages, "", String],
-              ["Scans running", o.active_runs, "", String],
-            ] as [string, number, string, (n: number) => string][]
-          ).map(([k, v, hint, fmt]) => (
-            <div key={k} className="bg-panel px-5 py-4 last:col-span-2 md:last:col-span-1">
-              <dt className="text-[13px] text-muted">{k}</dt>
-              <dd className="mt-1 text-[26px] leading-none font-semibold tracking-[-0.03em] text-ink">
-                <AnimatedNumber value={v} format={(n) => fmt(Math.round(n))} />
-                {hint && <span className="ml-2 text-[13px] font-normal tracking-normal text-faint">{hint}</span>}
-              </dd>
-            </div>
-          ))}
-        </dl>
+        <p className="mb-9 max-w-[52ch] text-[22px] leading-[1.45] text-muted sm:text-[26px]" data-testid="overview-summary">
+          Watching{" "}
+          <Num value={o.ready} /> {o.ready === 1 ? "repository" : "repositories"}
+          {o.ready < o.repositories && <> (of {o.repositories})</>}: <Num value={o.files_indexed} fmt={compact} /> files and{" "}
+          <Num value={o.loc} fmt={compact} /> lines in <Num value={o.languages} />{" "}
+          {o.languages === 1 ? "language" : "languages"}.
+          {o.active_runs > 0 && (
+            <>
+              {" "}
+              <Num value={o.active_runs} /> {o.active_runs === 1 ? "scan is" : "scans are"} running.
+            </>
+          )}
+        </p>
       )}
 
       {hotId > 0 && (

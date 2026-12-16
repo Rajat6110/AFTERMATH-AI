@@ -32,8 +32,9 @@ export default function TestsPage() {
       />
       {ai.data && !ai.data.sandbox.available && (
         <p className="mb-4 rounded-lg border border-warn/30 bg-warn/5 px-4 py-3 text-[13px] text-warn" role="note">
-          The sandbox is not available on this server ({ai.data.sandbox.mode === "docker" ? "Docker is not reachable" : "disabled"}). Tests
-          can be read and rejected, but not run.
+          This server has no Docker sandbox ({ai.data.sandbox.mode === "docker" ? "Docker is not reachable" : "it is turned off"}), so
+          tests can&apos;t run here. Read each one, copy it, and run it in your own clone; or run Aftermath where Docker is
+          available to get the before-and-after verdict.
         </p>
       )}
       <div className="mb-4 flex flex-wrap gap-1.5" role="tablist" aria-label="Filter by status">

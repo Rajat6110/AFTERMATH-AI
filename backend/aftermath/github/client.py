@@ -34,7 +34,10 @@ def verify_signature(secret: str, body: bytes, header: str | None) -> bool:
 
 
 def app_configured(settings: Settings | None = None) -> bool:
+    from aftermath.github import stored
+
     s = settings or get_settings()
+    stored.apply(s)
     return bool(s.github_app_id and s.github_app_private_key)
 
 
@@ -73,6 +76,25 @@ def installation_token(installation_id: int, settings: Settings | None = None) -
     # A token lives for an hour; keep it for 50 minutes.
     _tokens[installation_id] = (data["token"], time.time() + 50 * 60)
     return data["token"]
+
+
+def find_installation(owner: str, name: str, settings: Settings | None = None) -> int | None:
+    """The App's installation id on a repository, or None if the App is not installed there."""
+    s = settings or get_settings()
+    if not app_configured(s):
+        return None
+    with _http(s) as http:
+        try:
+            r = http.get(
+                f"/repos/{owner}/{name}/installation",
+                headers={
+                    "Authorization": f"Bearer {app_jwt(s)}",
+                    "Accept": "application/vnd.github+json",
+                },
+            )
+        except httpx.HTTPError:
+            return None
+    return r.json().get("id") if r.status_code == 200 else None
 
 
 def token_for(installation_id: int | None, settings: Settings | None = None) -> str | None:

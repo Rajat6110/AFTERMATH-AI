@@ -2,11 +2,12 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import clsx from "clsx";
-import { ChevronRight, Play, ShieldCheck } from "lucide-react";
+import { Check, ChevronRight, Copy, Play, ShieldCheck } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 import { Button, Spinner } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
+import { useAiStatus } from "@/lib/hooks";
 import type { GeneratedTest, SideResult } from "@/lib/types";
 import { seconds, TestStatusChip } from "./meta";
 
@@ -45,6 +46,10 @@ export function GeneratedTestCard({ t, showSource = false }: { t: GeneratedTest;
   const reject = useMutation({ mutationFn: () => api.post(`/api/tests/${t.id}/reject`), onSuccess: refresh });
   const busy = t.status === "approved" || t.status === "running";
   const ran = !!t.results?.verdict;
+  const ai = useAiStatus();
+  const canRun = ai.data?.sandbox.available ?? true;
+  const [copied, setCopied] = useState(false);
+  const runner = /\.(py)$/.test(t.test_path) ? `pytest ${t.test_path}` : `npx vitest run ${t.test_path}`;
 
   return (
     <article className="rounded-xl border border-line bg-panel p-4 print:break-inside-avoid" data-testid="generated-test">
@@ -110,24 +115,47 @@ export function GeneratedTestCard({ t, showSource = false }: { t: GeneratedTest;
       )}
 
       <footer className="mt-4 flex flex-wrap items-center gap-2 print:hidden">
-        <Button
-          variant={ran ? "secondary" : "primary"}
-          size="sm"
-          disabled={busy || approve.isPending}
-          onClick={() => approve.mutate()}
-          title="Runs once, in Docker, with no network access"
-        >
-          {busy ? <Spinner /> : <Play size={13} />}
-          {busy ? (t.status === "running" ? "Running" : "Queued") : ran ? "Approve & run again" : "Approve & run"}
-        </Button>
+        {canRun ? (
+          <Button
+            variant={ran ? "secondary" : "primary"}
+            size="sm"
+            disabled={busy || approve.isPending}
+            onClick={() => approve.mutate()}
+            title="Runs once, in Docker, with no network access"
+          >
+            {busy ? <Spinner /> : <Play size={13} />}
+            {busy ? (t.status === "running" ? "Running" : "Queued") : ran ? "Approve & run again" : "Approve & run"}
+          </Button>
+        ) : (
+          <Button
+            variant="primary"
+            size="sm"
+            onClick={async () => {
+              await navigator.clipboard.writeText(t.code ?? "");
+              setCopied(true);
+              window.setTimeout(() => setCopied(false), 1800);
+            }}
+            title="This server has no Docker sandbox; run the test in your own clone"
+          >
+            {copied ? <Check size={13} /> : <Copy size={13} />}
+            {copied ? "Copied" : "Copy test"}
+          </Button>
+        )}
         {!busy && t.status !== "rejected" && (
           <Button variant="ghost" size="sm" onClick={() => reject.mutate()} disabled={reject.isPending}>
             Reject
           </Button>
         )}
-        <span className="flex items-center gap-1.5 text-[11.5px] text-faint">
-          <ShieldCheck size={13} /> Runs before and after the change · no network · read-only · time-limited
-        </span>
+        {canRun ? (
+          <span className="flex items-center gap-1.5 text-[12px] text-faint">
+            <ShieldCheck size={13} /> Runs before and after the change, with no network, read-only and time-limited
+          </span>
+        ) : (
+          <span className="text-[12.5px] text-muted">
+            This server can&apos;t run tests. Save it as <code className="font-mono text-ink">{t.test_path}</code> in your
+            clone and run <code className="font-mono text-ink">{runner}</code>.
+          </span>
+        )}
         {(approve.isError || reject.isError) && (
           <span className="text-[12px] text-seed">{((approve.error || reject.error) as Error).message}</span>
         )}

@@ -50,7 +50,7 @@ from aftermath.db.models import (
 from aftermath.db.session import get_db, session_scope
 from aftermath.ingest.scanner import ensure_clone
 from aftermath.jobs.queue import enqueue_investigation, enqueue_test_run
-from aftermath.sandbox.runner import docker_available
+from aftermath.sandbox import runner as sandbox_runner
 
 router = APIRouter(tags=["investigations"])
 
@@ -131,7 +131,10 @@ def ai_status() -> dict[str, Any]:
         "model": d["model"],
         "providers": [p.id for p in PROVIDERS if is_configured(p, s)],
         "budget_tokens": s.investigation_token_budget,
-        "sandbox": {"mode": s.sandbox, "available": s.sandbox == "docker" and docker_available()},
+        "sandbox": {
+            "mode": s.sandbox,
+            "available": s.sandbox == "docker" and sandbox_runner.docker_available(),
+        },
     }
 
 
@@ -531,6 +534,13 @@ def approve_test(test_id: int, db: Session = Depends(get_db)) -> GeneratedTestOu
     t = _generated(db, test_id)
     if t.status in ("approved", "running"):
         raise HTTPException(status_code=409, detail="This test is already queued or running")
+    s = get_settings()
+    if s.sandbox != "docker" or not sandbox_runner.docker_available():
+        raise HTTPException(
+            status_code=409,
+            detail="This server has no Docker sandbox, so it cannot run tests. Copy the test and "
+            "run it in your own clone, or run Aftermath on a host with Docker.",
+        )
     t.status, t.approved_at = "approved", _now()
     audit.record(db, "test.approved", t.test_path, actor=ACTOR, test_id=t.id)
     db.commit()

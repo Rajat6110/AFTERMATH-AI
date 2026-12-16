@@ -88,7 +88,7 @@ export function Sidebar() {
       <Link href="/" className="flex items-center gap-3 px-5 pt-6 pb-5">
         <LogoMark />
         <span>
-          <span className="block text-[16px] font-semibold tracking-[-0.02em] text-ink">Aftermath</span>
+          <span className="font-display block text-[17px] font-bold text-ink">Aftermath</span>
           <span className="block text-[12px] text-muted">What a change can reach</span>
         </span>
       </Link>

@@ -423,7 +423,15 @@ def test_nothing_runs_without_approval(client, shop, fake, monkeypatch):  # noqa
     assert started == []
     assert client.get(f"/api/tests/{tid}").json()["status"] == "proposed"
 
+    # Without Docker the API refuses the approval up front and says what to do instead.
     monkeypatch.setattr(runner, "docker_available", lambda: False)
+    refused = client.post(f"/api/tests/{tid}/approve")
+    assert refused.status_code == 409 and "no Docker sandbox" in refused.json()["detail"]
+    assert client.get(f"/api/tests/{tid}").json()["status"] == "proposed"
+
+    # Docker going away between the approval and the run is reported on the test.
+    answers = iter([True])
+    monkeypatch.setattr(runner, "docker_available", lambda: next(answers, False))
     t = client.post(f"/api/tests/{tid}/approve").json()
     assert t["status"] == "approved" and t["approved_at"]
     wait_for_inline_jobs()

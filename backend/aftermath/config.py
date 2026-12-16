@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     )  # PEM; escaped newlines are fine
     github_webhook_secret: str | None = Field(default=None, repr=False)
     github_api_url: str = "https://api.github.com"
+    github_url: str = "https://github.com"
+    github_app_slug: str | None = None  # the App's URL name, for its install link
     # Sign-in (Phase 5). With neither a password nor GitHub OAuth, the API is open (local use).
     auth_password: str | None = Field(default=None, repr=False)
     secret_key: str | None = Field(default=None, repr=False)  # signs session cookies

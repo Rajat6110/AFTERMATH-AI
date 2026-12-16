@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import json
+import secrets
 from typing import Any, Literal
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -21,7 +25,7 @@ from aftermath.db.models import (
     ReviewDraft,
 )
 from aftermath.db.session import get_db
-from aftermath.github import drafts
+from aftermath.github import client, drafts, stored
 from aftermath.github.checks import DEFAULT_POLICY, policy
 from aftermath.github.client import app_configured, verify_signature
 from aftermath.jobs.queue import enqueue_analysis, enqueue_scan
@@ -37,13 +41,150 @@ PR_ACTIONS = {"opened", "synchronize", "reopened", "ready_for_review"}
 @router.get("/api/github/status")
 def github_status() -> dict[str, Any]:
     s = get_settings()
+    configured = app_configured(s)
+    slug = s.github_app_slug
     return {
-        "app_configured": app_configured(s),
+        "app_configured": configured,
+        "app_source": stored.source(s),
+        "app_slug": slug,
+        "app_url": f"{s.github_url}/apps/{slug}" if slug else None,
+        "install_url": f"{s.github_url}/apps/{slug}/installations/new" if slug else None,
         "webhook_secret_configured": bool(s.github_webhook_secret),
         "token_configured": bool(s.github_token),
+        "oauth_configured": bool(s.github_oauth_client_id and s.github_oauth_client_secret),
+        "allowed_github_users": [u.strip() for u in s.allowed_github_users.split(",") if u.strip()],
         "webhook_url": f"{s.public_url.rstrip('/')}/api/github/webhook",
         "public_url": s.public_url,
     }
+
+
+# ── creating the GitHub App from the UI (GitHub's manifest flow) ────────────────────────────
+
+STATE_COOKIE = "aftermath_github_state"
+
+
+def manifest(name: str) -> dict[str, Any]:
+    """Everything GitHub needs to create the App, pointed at this deployment."""
+    base = get_settings().public_url.rstrip("/")
+    return {
+        "name": name,
+        "url": base,
+        "description": "Aftermath: the blast radius of every pull request.",
+        "hook_attributes": {"url": f"{base}/api/github/webhook", "active": True},
+        "redirect_url": f"{base}/api/github/manifest/callback",
+        "callback_urls": [f"{base}/api/auth/github/callback"],
+        "setup_url": f"{base}/settings?github=installed",
+        "public": False,
+        "default_permissions": {
+            "metadata": "read",
+            "contents": "read",
+            "pull_requests": "write",
+            "checks": "write",
+        },
+        "default_events": ["pull_request", "push"],
+    }
+
+
+@router.get("/api/github/manifest")
+def github_manifest(org: str | None = Query(None, max_length=39, pattern=r"^[A-Za-z0-9-]+$")):
+    """The form a browser posts to GitHub to create the App in one step."""
+    s = get_settings()
+    if app_configured(s):
+        raise HTTPException(status_code=409, detail="A GitHub App is already connected")
+    host = urlparse(s.public_url).hostname or "aftermath"
+    name = f"Aftermath {host.split('.')[0][:16]} {secrets.token_hex(2)}"[:34]
+    state = secrets.token_urlsafe(24)
+    target = (
+        f"{s.github_url}/organizations/{org}/settings/apps/new"
+        if org
+        else f"{s.github_url}/settings/apps/new"
+    )
+    body = {
+        "action": f"{target}?state={state}",
+        "manifest": json.dumps(manifest(name)),
+        "name": name,
+    }
+    response = JSONResponse(body)
+    response.set_cookie(
+        STATE_COOKIE,
+        state,
+        max_age=900,
+        httponly=True,
+        samesite="lax",
+        secure=s.public_url.startswith("https://"),
+        path="/api/github",
+    )
+    return response
+
+
+@router.get("/api/github/manifest/callback")
+def github_manifest_callback(
+    request: Request,
+    code: str = Query(..., max_length=100),
+    state: str = Query(..., max_length=100),
+    db: Session = Depends(get_db),
+):
+    """GitHub sends the browser back here with a one-time code for the new App's credentials."""
+    s = get_settings()
+    expected = request.cookies.get(STATE_COOKIE)
+    if not expected or not secrets.compare_digest(expected, state):
+        raise HTTPException(
+            status_code=400, detail="This GitHub App setup link expired; start again"
+        )
+    try:
+        with httpx.Client(
+            base_url=s.github_api_url, timeout=20, transport=client.TRANSPORT
+        ) as http:
+            r = http.post(
+                f"/app-manifests/{code}/conversions",
+                headers={"Accept": "application/vnd.github+json"},
+            )
+    except httpx.HTTPError as exc:
+        raise HTTPException(status_code=502, detail=f"GitHub is unreachable: {exc}") from exc
+    if r.status_code != 201:
+        raise HTTPException(status_code=502, detail=f"GitHub refused the App setup: {r.text[:200]}")
+    app = r.json()
+    owner = (app.get("owner") or {}).get("login")
+    values = {
+        "github_app_id": app.get("id"),
+        "github_app_slug": app.get("slug"),
+        "github_app_private_key": app.get("pem"),
+        "github_webhook_secret": app.get("webhook_secret"),
+        "github_oauth_client_id": app.get("client_id"),
+        "github_oauth_client_secret": app.get("client_secret"),
+    }
+    # GitHub sign-in starts out limited to the account that created the App.
+    if (
+        owner
+        and not s.allowed_github_users
+        and (app.get("owner") or {}).get("type") != "Organization"
+    ):
+        values["allowed_github_users"] = owner
+    stored.save(s, values)
+    audit.record(
+        db, "github.app.created", app.get("slug"), actor=ACTOR, app_id=app.get("id"), owner=owner
+    )
+    db.commit()
+    response = RedirectResponse(
+        f"{s.public_url.rstrip('/')}/settings?github=created#github", status_code=303
+    )
+    response.delete_cookie(STATE_COOKIE, path="/api/github")
+    return response
+
+
+@router.delete("/api/github/app")
+def github_forget_app(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Forget an App created from the UI. Delete it on GitHub too (its settings page)."""
+    s = get_settings()
+    if stored.source(s) != "saved":
+        raise HTTPException(
+            status_code=409, detail="No GitHub App saved here (one set in the environment stays)"
+        )
+    slug = s.github_app_slug
+    stored.clear(s)
+    audit.record(db, "github.app.forgotten", slug, actor=ACTOR)
+    db.commit()
+    return github_status()
 
 
 class PolicyIn(BaseModel):
@@ -99,7 +240,9 @@ def _repo(db: Session, full_name: str) -> Repository | None:
 
 @router.post("/api/github/webhook")
 async def webhook(request: Request, db: Session = Depends(get_db)) -> dict[str, Any]:
-    secret = get_settings().github_webhook_secret
+    s = get_settings()
+    stored.apply(s)
+    secret = s.github_webhook_secret
     if not secret:
         raise HTTPException(
             status_code=503, detail="Webhooks are off: set AFTERMATH_GITHUB_WEBHOOK_SECRET"
