@@ -10,6 +10,7 @@ import Sigma, { DEFAULT_STYLES } from "sigma";
 import { DEFAULT_EDGE_PRIMITIVES, DEFAULT_NODE_PRIMITIVES } from "sigma/primitives";
 import { extremityArrow } from "sigma/rendering";
 import { animateNodes } from "sigma/utils";
+import { GeistMono } from "geist/font/mono";
 import type { GraphNode, GraphView } from "@/lib/types";
 import { GRAPH_COLORS } from "./colors";
 
@@ -30,7 +31,7 @@ const ROTATION_SPEED = (2 * Math.PI) / (8 * 60 * 1000);
 const IDLE_MS = 2500;
 const INTRO_MS = 1800;
 /** Nebula tints for clusters, as "r, g, b". */
-const NEBULAE = ["45, 212, 191", "129, 140, 248", "192, 132, 252", "56, 189, 248", "244, 114, 182", "251, 146, 60"];
+const NEBULAE = ["165, 184, 255", "180, 156, 255", "120, 200, 230", "205, 170, 255", "140, 160, 230", "91, 211, 154"];
 
 function hash(s: string): number {
   let h = 2166136261;
@@ -371,7 +372,7 @@ export default function GraphCanvas({
         primitives: {
           nodes: {
             ...DEFAULT_NODE_PRIMITIVES,
-            label: { font: { family: "IBM Plex Mono", size: 11 }, color: GRAPH_COLORS.label, margin: 4 },
+            label: { font: { family: GeistMono.style.fontFamily, size: 11 }, color: GRAPH_COLORS.label, margin: 4 },
           },
           edges: {
             ...DEFAULT_EDGE_PRIMITIVES,
@@ -383,9 +384,9 @@ export default function GraphCanvas({
           nodes: {
             ...DEFAULT_STYLES.nodes,
             labelColor: GRAPH_COLORS.label,
-            backdropColor: "#0b1420",
+            backdropColor: "#0a0a0b",
             backdropShadowColor: "rgba(0, 0, 0, 0.6)",
-            backdropBorderColor: "#27384a",
+            backdropBorderColor: "#2a2a30",
             backdropBorderWidth: 1,
           },
           edges: { ...DEFAULT_STYLES.edges },
@@ -746,12 +747,12 @@ export default function GraphCanvas({
         };
         const focus = s.hovered ?? s.selected;
         if (s.blast) {
-          for (const id of s.blast.seeds) if (g.hasNode(id)) halo(id, "248, 113, 113", 1);
+          for (const id of s.blast.seeds) if (g.hasNode(id)) halo(id, "255, 90, 78", 1);
         } else {
           for (const id of glowing) {
             const a = g.getNodeAttributes(id);
             const dimmed = (focus && id !== focus && !g.areNeighbors(focus, id)) || (s.matches && !s.matches.has(id));
-            if (!dimmed) halo(id, a.hot ? "45, 212, 191" : "200, 220, 255", a.hot ? 1 : 0.5);
+            if (!dimmed) halo(id, a.hot ? "165, 184, 255" : "225, 230, 255", a.hot ? 1 : 0.45);
           }
         }
 
@@ -783,8 +784,8 @@ export default function GraphCanvas({
             if (drawn++ > 150) return;
             const phase = (clock + hash(edge)) % 1;
             // Imports flow out of the file (indigo); importers flow into it (teal).
-            if (src === focus) comet(toView(src), toView(tgt), phase, "129, 140, 248");
-            else comet(toView(src), toView(tgt), phase, "45, 212, 191");
+            if (src === focus) comet(toView(src), toView(tgt), phase, "180, 156, 255");
+            else comet(toView(src), toView(tgt), phase, "91, 211, 154");
           });
         } else if (s.blast) {
           let drawn = 0;
@@ -793,13 +794,13 @@ export default function GraphCanvas({
             if (drawn > 400 || !inCone(src) || !inCone(tgt) || s.blast!.seeds.has(src)) return;
             drawn++;
             // The shock travels from the changed file out to the files that depend on it.
-            comet(toView(tgt), toView(src), (clock * 0.8 + hash(edge)) % 1, "251, 146, 60");
+            comet(toView(tgt), toView(src), (clock * 0.8 + hash(edge)) % 1, "255, 148, 64");
           });
         } else if (s.showCycles && s.cycleOf.size) {
           g.forEachEdge((edge, _attrs, src, tgt) => {
             const cs = s.cycleOf.get(src);
             if (cs === undefined || cs !== s.cycleOf.get(tgt)) return;
-            comet(toView(src), toView(tgt), (clock + hash(edge)) % 1, "250, 204, 21");
+            comet(toView(src), toView(tgt), (clock + hash(edge)) % 1, "242, 193, 78");
           });
         }
         if (s.selected && g.hasNode(s.selected)) {
@@ -859,16 +860,16 @@ export default function GraphCanvas({
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[radial-gradient(ellipse_at_center,#0b1522_0%,#070b10_70%)]">
+    <div className="relative h-full w-full overflow-hidden bg-[radial-gradient(ellipse_at_center,#080a12_0%,#000000_72%)]">
       <canvas ref={backdrop} aria-hidden className="pointer-events-none absolute inset-0" />
-      <div ref={container} data-testid="graph-canvas" className="absolute inset-0" />
+      <div ref={container} data-testid="graph-canvas" data-lenis-prevent className="absolute inset-0" />
       <canvas ref={effects} aria-hidden className="pointer-events-none absolute inset-0" />
       {!laidOut && (
         <div className="absolute inset-0 grid place-items-center text-[13px] text-muted">
           Laying out {view.nodes.length.toLocaleString()} files…
         </div>
       )}
-      <div className="absolute right-3 bottom-3 flex flex-col overflow-hidden rounded-lg border border-line bg-panel/90">
+      <div className="absolute right-3 bottom-3 flex flex-col overflow-hidden rounded-xl border border-line-strong bg-black/70 backdrop-blur-md">
         {[
           { label: "Zoom in", icon: Plus, run: () => cam()?.zoomIn({ duration: 200 }) },
           { label: "Zoom out", icon: Minus, run: () => cam()?.zoomOut({ duration: 200 }) },

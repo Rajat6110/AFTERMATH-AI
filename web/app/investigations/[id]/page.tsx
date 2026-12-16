@@ -12,6 +12,7 @@ import { AgentTimeline } from "@/components/investigations/AgentTimeline";
 import { FindingCard } from "@/components/investigations/FindingCard";
 import { GeneratedTestCard } from "@/components/investigations/GeneratedTestCard";
 import { AGENT_LABEL, money, seconds, tokens } from "@/components/investigations/meta";
+import { AnimatePresence } from "motion/react";
 import { SourceDrawer, type SourceTarget } from "@/components/investigations/SourceDrawer";
 import { Button, EmptyState, Spinner } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
@@ -324,7 +325,9 @@ export default function InvestigationPage() {
           <Report inv={inv} onOpen={setSource} />
         )}
       </div>
-      {source && <SourceDrawer analysisId={inv.analysis_id} target={source} onClose={() => setSource(null)} />}
+      <AnimatePresence>
+        {source && <SourceDrawer key="source" analysisId={inv.analysis_id} target={source} onClose={() => setSource(null)} />}
+      </AnimatePresence>
     </>
   );
 }

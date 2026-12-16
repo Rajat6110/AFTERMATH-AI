@@ -37,7 +37,7 @@ function RecentCommits({ repoId }: { repoId: number }) {
   });
   return (
     <div className="absolute inset-x-3 top-[86px] z-30 rounded-lg border border-line-strong bg-panel-2 p-3 shadow-2xl shadow-black/60">
-      <p className="mb-2 text-[11px] font-medium uppercase tracking-[0.12em] text-faint">
+      <p className="mb-2 text-[12px] text-faint">
         Recent commits
       </p>
       {!data ? (

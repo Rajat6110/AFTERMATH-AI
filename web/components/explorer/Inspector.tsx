@@ -38,7 +38,7 @@ function Section({
 }) {
   return (
     <section className="border-t border-line px-4 py-3.5" data-testid={testId}>
-      <h3 className="mb-2 flex items-baseline justify-between text-[12px] font-semibold uppercase tracking-[0.08em] text-muted">
+      <h3 className="mb-2 flex items-baseline justify-between text-[13px] font-medium text-ink">
         {title}
         {count !== undefined && <span className="font-mono text-[11px] text-faint">{count}</span>}
       </h3>

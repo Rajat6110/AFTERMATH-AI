@@ -7,6 +7,7 @@ import { AnalysisList } from "@/components/changes/AnalysisList";
 import { ConnectDialog } from "@/components/repos/ConnectDialog";
 import { Hotspots } from "@/components/repos/Hotspots";
 import { RepoCard } from "@/components/repos/RepoCard";
+import { AnimatedNumber } from "@/components/ui/AnimatedNumber";
 import { Button, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { compact } from "@/lib/format";
 import { useAnalyses, useOverview, useRepos } from "@/lib/hooks";
@@ -58,19 +59,21 @@ export default function OverviewPage() {
       />
 
       {o && o.repositories > 0 && (
-        <dl className="mb-6 flex flex-wrap gap-x-10 gap-y-3 border-y border-line py-4">
-          {[
-            ["Repositories", `${o.ready}/${o.repositories}`, "indexed"],
-            ["Files indexed", compact(o.files_indexed), ""],
-            ["Lines of text", compact(o.loc), ""],
-            ["Code languages", String(o.languages), ""],
-            ["Scans running", String(o.active_runs), ""],
-          ].map(([k, v, hint]) => (
-            <div key={k}>
-              <dt className="text-xs text-muted">{k}</dt>
-              <dd className="mt-0.5 font-mono text-xl text-ink tabular-nums">
-                {v}
-                {hint && <span className="ml-1.5 font-sans text-xs text-faint">{hint}</span>}
+        <dl className="mb-8 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-line bg-line md:grid-cols-5">
+          {(
+            [
+              ["Repositories indexed", o.ready, `of ${o.repositories}`, String],
+              ["Files indexed", o.files_indexed, "", compact],
+              ["Lines of text", o.loc, "", compact],
+              ["Code languages", o.languages, "", String],
+              ["Scans running", o.active_runs, "", String],
+            ] as [string, number, string, (n: number) => string][]
+          ).map(([k, v, hint, fmt]) => (
+            <div key={k} className="bg-panel px-5 py-4 last:col-span-2 md:last:col-span-1">
+              <dt className="text-[13px] text-muted">{k}</dt>
+              <dd className="mt-1 text-[26px] leading-none font-semibold tracking-[-0.03em] text-ink">
+                <AnimatedNumber value={v} format={(n) => fmt(Math.round(n))} />
+                {hint && <span className="ml-2 text-[13px] font-normal tracking-normal text-faint">{hint}</span>}
               </dd>
             </div>
           ))}
@@ -87,7 +90,7 @@ export default function OverviewPage() {
                   value={hotId}
                   onChange={(e) => setHotRepo(Number(e.target.value))}
                   aria-label="Repository for hotspots"
-                  className="h-8 rounded-lg border border-line-strong bg-panel-2 px-2 font-mono text-[12.5px] text-ink"
+                  className="h-8 rounded-[10px] border border-line-strong bg-panel-2 px-2 text-[13px] text-ink"
                 >
                   {scanned.map((r) => (
                     <option key={r.id} value={r.id}>

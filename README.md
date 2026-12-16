@@ -26,7 +26,7 @@ links it to the change.
 
 ### The dependency map, as a galaxy
 
-<img src="docs/screenshots/explorer-galaxy.png" alt="Django's 300 most important files laid out as a two-armed spiral galaxy, with hot files glowing teal in the core." width="100%">
+<img src="docs/screenshots/explorer-galaxy.png" alt="Django's 300 most important files laid out as a two-armed spiral galaxy, with the most depended-on files glowing blue-white in the core." width="100%">
 
 Every Python, JavaScript and TypeScript file is a star.
 
@@ -38,11 +38,11 @@ Every Python, JavaScript and TypeScript file is a star.
   and twinkles. A play/pause button turns the motion off, and it stays off for anyone who has
   asked their system to reduce motion.
 
-<img src="docs/screenshots/explorer-selected.png" alt="flask/app.py selected: teal comets flow in from the files that import it, indigo comets flow out to the files it imports; the inspector lists importers, ownership and tests." width="100%">
+<img src="docs/screenshots/explorer-selected.png" alt="flask/app.py selected: mint comets flow in from the files that import it, violet comets flow out to the files it imports; the inspector lists importers, ownership and tests." width="100%">
 
 **Pick a file and its connections light up.**
 
-- **Comets:** teal comets stream in from the files that import it, and indigo comets stream out
+- **Comets:** mint comets stream in from the files that import it, and violet comets stream out
   to the files it uses.
 - **Inspector:** shows every link with the exact source line behind it, who owns the file
   (CODEOWNERS and git history), and which tests reach it.
@@ -154,8 +154,9 @@ flowchart LR
   API or on a Redis worker (arq).
 - **Analysis:** Python's own `ast` parser for Python; tree-sitter for JavaScript and
   TypeScript, with tsconfig paths, monorepo workspaces and barrel files.
-- **Web:** Next.js, React, Tailwind CSS, TanStack Query, and Sigma.js with graphology for the
-  galaxy.
+- **Web:** Next.js, React, Tailwind CSS and TanStack Query; Sigma.js with graphology for the
+  galaxy; Motion and Lenis for animation and smooth scrolling; Geist Sans and Geist Mono type on
+  a true black theme.
 - **Safety:** read-only bare clones, secret files listed but never read, sign-in with rate
   limits, an audit log, and an approval gate in front of anything that runs code.
 

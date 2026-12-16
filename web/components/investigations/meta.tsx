@@ -16,7 +16,7 @@ const SEV = { high: "seed", medium: "warn", low: "info" } as const;
 
 export function SeverityChip({ severity }: { severity: InvestigationFinding["severity"] }) {
   return (
-    <Pill tone={SEV[severity]} className="uppercase tracking-wide">
+    <Pill tone={SEV[severity]} className="capitalize">
       {severity}
     </Pill>
   );

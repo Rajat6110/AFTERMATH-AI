@@ -10,7 +10,7 @@ export function AiProvidersCard() {
   return (
     <section className="rounded-xl border border-line bg-panel lg:col-span-2" aria-label="AI providers">
       <header className="flex flex-wrap items-baseline justify-between gap-2 px-5 pt-4">
-        <h2 className="text-[13px] font-semibold tracking-[0.08em] text-ink uppercase">AI providers</h2>
+        <h2 className="text-[14px] font-medium text-ink">AI providers</h2>
         <span className="text-[12px] text-muted">
           Default: {d?.provider ? `${d.providers.find((p) => p.id === d.provider)?.label} · ${d.model ?? "choose a model"}` : "none configured"}
         </span>

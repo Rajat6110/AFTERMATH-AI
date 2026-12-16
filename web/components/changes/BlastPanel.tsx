@@ -16,7 +16,7 @@ const VERB: Record<string, string> = {
 };
 
 // Depth 1 at full strength, fading outwards: the same shades as the explorer overlay.
-const RING = ["#fb923c", "#c98552", "#9a7964"];
+const RING = ["#ff9440", "#c07a4c", "#8a6a5a"];
 
 function short(label: string | null) {
   if (!label) return "?";
@@ -48,7 +48,7 @@ function BlastRings({ seeds, byDepth, maxDepth }: { seeds: number; byDepth: numb
           />
         );
       })}
-      <circle cx={c} cy={c} r={17} fill="#f87171" fillOpacity={0.16} stroke="#f87171" strokeWidth={1.5} />
+      <circle cx={c} cy={c} r={17} fill="#ff5a4e" fillOpacity={0.16} stroke="#ff5a4e" strokeWidth={1.5} />
       <text x={c} y={c + 5} textAnchor="middle" className="fill-ink font-mono text-[14px]">
         {seeds}
       </text>

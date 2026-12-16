@@ -78,7 +78,7 @@ function ScoreBar({ label, score }: { label: string; score: Score }) {
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 py-2">
       <span className="text-[13px] text-ink">{label}</span>
-      <span className="font-mono text-[12px] text-muted">
+      <span className="text-[12.5px] text-muted tabular-nums">
         P {score.precision.toFixed(2)} · R {score.recall.toFixed(2)}
       </span>
       <div className="col-span-2 grid grid-cols-2 gap-2">
@@ -152,7 +152,7 @@ export default function MetricsPage() {
                   <li key={r.id} className="grid gap-x-4 gap-y-1 py-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                     <span className="text-[13.5px] text-ink">{r.title}</span>
                     <span className="flex items-baseline gap-2 sm:justify-end">
-                      <span className={clsx("font-mono text-[14px]", r.met ? "text-ok" : "text-warn")}>{r.value}</span>
+                      <span className={clsx("text-[15px] font-semibold tracking-[-0.01em] tabular-nums", r.met ? "text-ok" : "text-warn")}>{r.value}</span>
                       <span className="text-[11.5px] text-faint">target {r.target}</span>
                     </span>
                     <span className="max-w-[75ch] text-[12.5px] leading-relaxed text-muted sm:col-span-2">

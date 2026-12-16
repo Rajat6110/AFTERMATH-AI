@@ -28,7 +28,7 @@ export function BlastADiff({ repoId, onOverlay }: { repoId: number; onOverlay: (
 
   return (
     <div className="rounded-xl border border-line p-4" data-testid="blast-a-diff">
-      <p className="flex items-center gap-2 text-[13px] font-semibold uppercase tracking-[0.08em] text-ink">
+      <p className="flex items-center gap-2 text-[14px] font-medium text-ink">
         <Zap size={14} className="text-blast" /> Blast a diff
       </p>
       <p className="mt-1.5 text-[12.5px] leading-relaxed text-muted">Pick a commit to light up every file it can reach.</p>

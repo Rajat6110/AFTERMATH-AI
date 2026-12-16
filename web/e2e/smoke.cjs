@@ -47,8 +47,8 @@ function check(cond, msg) {
   }
 
   await page.goto(BASE);
-  await page.getByText("system nominal").waitFor({ timeout: 15000 });
-  check(true, "top bar reports system nominal");
+  await page.getByRole("status").getByText("All systems normal").waitFor({ timeout: 15000 });
+  check(true, "top bar reports all systems normal");
 
   // Invalid URL is rejected with a readable message.
   await page.getByRole("button", { name: "Connect repository" }).first().click();

@@ -18,6 +18,8 @@ import { Button, Card, EmptyState, PageHeader, Spinner, StatRow } from "@/compon
 import { api } from "@/lib/api";
 import { useAnalysis, useRepos } from "@/lib/hooks";
 import type { AnalysisCone, GraphLevel, GraphView, HotFile, Repo, RepoHealth, SymbolHit } from "@/lib/types";
+import { AnimatePresence } from "motion/react";
+import { Drawer } from "@/components/ui/Overlay";
 
 // WebGL only exists in the browser.
 const GraphCanvas = dynamic(() => import("@/components/explorer/GraphCanvas"), {
@@ -552,14 +554,9 @@ function Explorer() {
         </aside>
       </div>
 
-      {code && (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={() => setCode(null)}>
-          <div
-            className="flex h-full w-full max-w-3xl flex-col p-3"
-            onClick={(e) => e.stopPropagation()}
-            role="dialog"
-            aria-label={`Source of ${code.path}`}
-          >
+      <AnimatePresence>
+        {code && (
+          <Drawer key="code" onClose={() => setCode(null)} label={`Source of ${code.path}`}>
             <FilePreview
               repoId={repoId}
               file={{ path: code.path, language: "Python", size: 0, loc: 0, excluded_reason: null, parse_status: "ok" }}
@@ -567,9 +564,9 @@ function Explorer() {
               onClose={() => setCode(null)}
               fill
             />
-          </div>
-        </div>
-      )}
+          </Drawer>
+        )}
+      </AnimatePresence>
     </>
   );
 }

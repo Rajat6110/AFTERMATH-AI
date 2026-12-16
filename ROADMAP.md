@@ -23,6 +23,14 @@ This roadmap turns the *Aftermath AI Project Proposal* into **5 build phases**. 
 
 ## 1. Visual design system (applies to every phase)
 
+> **Revised at the end of Phase 5.** The teal-on-navy look below read as generic, so the app moved to an *observatory* theme:
+> - a true black page (`#000000`) with surfaces lifted by hairlines of light (`rgb(255 255 255 / 0.08)`) and starlight text (`#EDEDEF`);
+> - colour kept for signal, along a star-temperature spectrum: Rigel blue-white `#A5B8FF` for focus, selection and the current page; mint `#5BD39A` ok; amber `#F2C14E` warn; ember `#FF9440` blast; red giant `#FF5A4E` changed / high risk; violet `#B49CFF` imports and AI content;
+> - Geist Sans for the interface and Geist Mono for code, paths and hashes; sentence-case headings and labels instead of tracked capitals;
+> - motion with Motion and Lenis: pages rise out of a soft blur, the sidebar highlight glides between items, numbers count up, dialogs and drawers slide in and out, page scrolling is smooth, and the logo sends a shockwave ring on load; all of it honours reduced-motion settings.
+>
+> The tables below record the original Phase 1 system.
+
 **Palette (dark only for MVP)**
 
 | Token | Value | Use |

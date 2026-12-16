@@ -6,6 +6,7 @@ import { Suspense, useState } from "react";
 import { Github } from "@/components/ui/GithubMark";
 import { Button, Spinner } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
+import { LogoMark } from "@/components/shell/Logo";
 
 type Me = { enabled: boolean; user: string | null; methods: { password: boolean; github: boolean } };
 
@@ -44,15 +45,13 @@ function Login() {
     <div className="grid min-h-screen place-items-center px-6">
       <div className="w-full max-w-sm">
         <div className="mb-8 flex items-center gap-3">
-          <span className="grid h-10 w-10 place-items-center rounded-lg border border-accent/40 bg-accent/10">
-            <span className="h-2.5 w-2.5 rounded-full border-2 border-accent" />
-          </span>
+          <LogoMark size={44} />
           <div>
-            <p className="text-[15px] font-semibold tracking-[0.08em] text-ink">AFTERMATH</p>
-            <p className="text-[12.5px] text-muted">Change impact intelligence</p>
+            <p className="text-[17px] font-semibold tracking-[-0.02em] text-ink">Aftermath</p>
+            <p className="text-[13px] text-muted">What a change can reach</p>
           </div>
         </div>
-        <h1 className="text-[22px] font-semibold text-ink">Sign in</h1>
+        <h1 className="text-[26px] font-semibold tracking-[-0.03em] text-ink">Sign in</h1>
         {m && !m.enabled && (
           <p className="mt-3 text-[13.5px] leading-relaxed text-muted">
             Sign-in is not turned on for this server, so everyone who can reach it has access.{" "}

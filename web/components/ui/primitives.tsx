@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { AnimatedNumber } from "./AnimatedNumber";
 
 export function Card({
   title,
@@ -17,15 +18,11 @@ export function Card({
   bodyClassName?: string;
 }) {
   return (
-    <section className={clsx("rounded-xl border border-line bg-panel", className)}>
+    <section className={clsx("rounded-2xl border border-line bg-panel shadow-lift", className)}>
       {(title || action) && (
         <header className="flex items-start justify-between gap-3 px-5 pt-4">
           <div>
-            {title && (
-              <h2 className="text-[13px] font-semibold uppercase tracking-[0.08em] text-ink">
-                {title}
-              </h2>
-            )}
+            {title && <h2 className="text-[14px] font-medium text-ink">{title}</h2>}
             {subtitle && <p className="mt-1 text-[13px] leading-snug text-muted">{subtitle}</p>}
           </div>
           {action}
@@ -95,11 +92,14 @@ export function Button({
     <button
       {...props}
       className={clsx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+        "inline-flex items-center justify-center gap-2 rounded-[10px] font-medium select-none",
+        "transition-[transform,background-color,border-color,color,box-shadow] duration-200 ease-out-expo",
+        "active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100",
         size === "sm" ? "h-8 px-3 text-[13px]" : "h-9 px-4 text-sm",
-        variant === "primary" && "bg-accent text-bg hover:bg-accent/90",
+        variant === "primary" &&
+          "bg-ink text-bg shadow-[0_0_0_1px_rgb(255_255_255/0.1),0_8px_24px_-12px_rgb(165_184_255/0.6)] hover:bg-white",
         variant === "secondary" &&
-          "border border-line-strong bg-panel-2 text-ink hover:border-accent/50 hover:text-accent",
+          "border border-line-strong bg-panel-2 text-ink hover:border-white/25 hover:bg-[#1b1b1e]",
         variant === "ghost" && "text-muted hover:bg-panel-2 hover:text-ink",
         variant === "danger" && "border border-seed/40 text-seed hover:bg-seed/10",
         className,
@@ -110,10 +110,10 @@ export function Button({
 
 export function StatRow({ label, value, hint }: { label: ReactNode; value: ReactNode; hint?: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between border-b border-line/70 py-2.5 last:border-0">
+    <div className="flex items-baseline justify-between gap-3 border-b border-line py-2.5 last:border-0">
       <span className="text-[13px] text-muted">{label}</span>
-      <span className="font-mono text-sm text-ink tabular-nums">
-        {value}
+      <span className="text-[14px] font-medium text-ink tabular-nums">
+        {typeof value === "number" ? <AnimatedNumber value={value} /> : value}
         {hint && <span className="ml-1.5 text-[11px] text-muted">{hint}</span>}
       </span>
     </div>
@@ -132,8 +132,8 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={clsx("rounded-xl border border-dashed border-line-strong p-5", className)}>
-      <p className="text-[13px] font-semibold uppercase tracking-[0.08em] text-ink">{title}</p>
+    <div className={clsx("rounded-2xl border border-dashed border-line-strong p-5", className)}>
+      <p className="text-[14px] font-medium text-ink">{title}</p>
       {children && <div className="mt-2 text-[13px] leading-relaxed text-muted">{children}</div>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -142,10 +142,10 @@ export function EmptyState({
 
 export function ProgressBar({ value, tone = "accent" }: { value: number; tone?: "accent" | "seed" }) {
   return (
-    <div className="relative h-1 overflow-hidden rounded-full bg-line">
+    <div className="relative h-1 overflow-hidden rounded-full bg-white/[0.06]">
       <div
         className={clsx(
-          "h-full rounded-full transition-[width] duration-300",
+          "h-full rounded-full transition-[width] duration-500 ease-out-expo",
           tone === "accent" ? "bg-accent" : "bg-seed",
         )}
         style={{ width: `${Math.max(2, Math.min(100, value))}%` }}
@@ -171,14 +171,19 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-7 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-4" data-section={section}>
       <div className="max-w-3xl">
-        <p className="text-xs font-medium uppercase tracking-[0.14em] text-muted">{section}</p>
-        <h1 className="mt-2 flex items-center gap-3 text-[28px] font-semibold tracking-tight text-ink">
-          {icon && <span className="text-accent">{icon}</span>}
+        <h1 className="flex items-center gap-3 text-[26px] leading-[1.15] font-semibold tracking-[-0.03em] text-ink sm:text-[32px]">
+          {icon && (
+            <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl border border-line-strong bg-panel text-accent [&_svg]:h-5 [&_svg]:w-5">
+              {icon}
+            </span>
+          )}
           {title}
         </h1>
-        {description && <p className="mt-2 text-[15px] leading-relaxed text-muted">{description}</p>}
+        {description && (
+          <p className="mt-3 max-w-[68ch] text-[15px] leading-relaxed text-muted">{description}</p>
+        )}
       </div>
       {actions && <div className="flex items-center gap-2">{actions}</div>}
     </div>

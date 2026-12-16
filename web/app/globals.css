@@ -1,30 +1,33 @@
 @import "tailwindcss";
-@import "@fontsource/ibm-plex-sans/400.css";
-@import "@fontsource/ibm-plex-sans/500.css";
-@import "@fontsource/ibm-plex-sans/600.css";
-@import "@fontsource/ibm-plex-mono/400.css";
-@import "@fontsource/ibm-plex-mono/500.css";
+@import "lenis/dist/lenis.css";
 
-/* Aftermath design tokens — see ROADMAP.md §1 */
+/*
+ * Aftermath: an observatory at night. A true black page; surfaces lifted only by hairlines of
+ * light; starlight text. Colour is kept for signal, along a star-temperature spectrum: cool
+ * blue-white for focus and selection, then mint, amber, ember and red as risk heats up.
+ */
 @theme {
-  --color-bg: #070b10;
-  --color-panel: #0c121a;
-  --color-panel-2: #101823;
-  --color-line: #1b2633;
-  --color-line-strong: #27384a;
-  --color-ink: #e6edf3;
-  --color-muted: #7d8b99;
-  --color-faint: #4b5a69;
-  --color-accent: #2dd4bf;
-  --color-accent-dim: #134e4a;
-  --color-blast: #fb923c;
-  --color-seed: #f87171;
-  --color-warn: #facc15;
-  --color-ok: #4ade80;
-  --color-info: #818cf8;
+  --color-bg: #000000;
+  --color-panel: #0a0a0b;
+  --color-panel-2: #141416;
+  --color-line: rgb(255 255 255 / 0.08);
+  --color-line-strong: rgb(255 255 255 / 0.15);
+  --color-ink: #ededef;
+  --color-muted: #9b9ba4;
+  --color-faint: #63636c;
+  --color-accent: #a5b8ff; /* Rigel: focus, selection, the current page */
+  --color-accent-dim: #232c48;
+  --color-blast: #ff9440; /* ember: files a change can reach */
+  --color-seed: #ff5a4e; /* red giant: what changed, high risk */
+  --color-warn: #f2c14e;
+  --color-ok: #5bd39a;
+  --color-info: #b49cff;
 
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SFMono-Regular", monospace;
+
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --shadow-lift: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 16px 40px -24px rgb(0 0 0 / 0.9);
 }
 
 html,
@@ -32,7 +35,16 @@ body {
   background: var(--color-bg);
   color: var(--color-ink);
   font-family: var(--font-sans);
+  font-feature-settings: "ss01", "cv11";
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
 }
 
 ::selection {
@@ -46,7 +58,14 @@ body {
 
 * {
   scrollbar-width: thin;
-  scrollbar-color: var(--color-line-strong) transparent;
+  scrollbar-color: rgb(255 255 255 / 0.14) transparent;
+}
+
+/* Inputs and selects share one quiet surface. */
+input,
+select,
+textarea {
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 @keyframes pulse-dot {
@@ -70,6 +89,11 @@ body {
   .live-dot,
   .scan-sweep {
     animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
   }
 }
 

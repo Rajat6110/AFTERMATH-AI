@@ -34,7 +34,7 @@ Everything Aftermath does today, in detail. The [README](../README.md) has the o
   - The most depended-on files form the bright core. Louvain communities (files that mostly
     link to each other) take segments of two spiral arms. Unlinked files drift in a halo.
   - Links are faint threads until a file is hovered or selected; then comets flow along its
-    imports (indigo, outward) and importers (teal, inward). Blast cones and import cycles get
+    imports (violet, outward) and importers (mint, inward). Blast cones and import cycles get
     comets too.
   - The galaxy forms with a short burst, turns slowly while idle, and twinkles over a
     parallax starfield. A play/pause control stops the motion, and it is off for people who
