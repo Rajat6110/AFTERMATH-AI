@@ -246,7 +246,9 @@ def pulls(repo_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
     repo = get_repo_or_404(db, repo_id)
     if repo.provider != "github":
         return {"available": False, "pulls": []}
-    token = get_settings().github_token
+    from aftermath.ingest.scanner import clone_token
+
+    token = clone_token(repo.installation_id, get_settings())  # the App's token, else the PAT
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "aftermath"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
