@@ -36,6 +36,10 @@ def db_engine():
     engine = db_session.configure(get_settings().database_url)
     Base.metadata.drop_all(engine)
     Base.metadata.create_all(engine)
+    from aftermath import access
+
+    access.forget()  # sign-ins cached from an earlier test's database
+    access.ensure_owner()
     yield engine
     Base.metadata.drop_all(engine)
 

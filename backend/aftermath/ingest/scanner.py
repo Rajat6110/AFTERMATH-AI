@@ -32,6 +32,8 @@ log = logging.getLogger(__name__)
 def clone_token(installation_id: int | None, settings: Settings) -> str | None:
     """The GitHub App's installation token when the App is installed on the repository, so
     private repositories clone; otherwise the server's personal token, if any."""
+    if not settings.owner_credentials:
+        return None
     if installation_id:
         from aftermath.github.client import GitHubError, token_for
 
@@ -68,12 +70,16 @@ def ensure_clone(settings: Settings, repository_id: int) -> Path:
             if repo is None:
                 return dest
             url, branch, installation = repo.url, repo.default_branch, repo.installation_id
+            from aftermath import access
+
+            # The server's GitHub credentials serve only its owner's repositories.
+            token = clone_token(installation, settings) if access.owner_is_admin(s, repo) else None
         log.info("clone of repository %s is missing; cloning it again", repository_id)
         git.clone_or_update(
             url,
             dest,
             branch,
-            clone_token(installation, settings),
+            token,
             settings.clone_depth,
             settings.clone_timeout_seconds,
         )
@@ -170,6 +176,13 @@ def _scan(
     )
     progress.update("indexing", 15, "Reading tree", force=True)
 
+    if settings.max_repo_mb:
+        size = sum(f.stat().st_size for f in dest.rglob("*") if f.is_file()) / 1_048_576
+        if size > settings.max_repo_mb:
+            raise RuntimeError(
+                f"Repository is {size:.0f} MB; accounts on this server can scan repositories "
+                f"up to {settings.max_repo_mb} MB."
+            )
     head = git.log(dest, "HEAD", limit=1)[0]
     entries = list(git.ls_tree(dest, head.sha))
     if len(entries) > settings.max_files:

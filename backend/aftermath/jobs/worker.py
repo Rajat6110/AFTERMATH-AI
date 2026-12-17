@@ -12,24 +12,25 @@ from aftermath.agents.pipeline import run_investigation
 from aftermath.config import get_settings
 from aftermath.impact.engine import run_analysis
 from aftermath.ingest.scanner import run_scan
+from aftermath.jobs.owner import run_as_owner
 from aftermath.sandbox.runner import run_test
 
 
 async def scan_repository(ctx: dict[str, Any], run_id: int) -> None:
     # The scan is blocking (git + DB); keep the event loop free for other jobs.
-    await asyncio.to_thread(run_scan, run_id)
+    await asyncio.to_thread(run_as_owner, "scan", run_scan, run_id)
 
 
 async def analyze_change(ctx: dict[str, Any], analysis_id: int) -> None:
-    await asyncio.to_thread(run_analysis, analysis_id)
+    await asyncio.to_thread(run_as_owner, "analysis", run_analysis, analysis_id)
 
 
 async def investigate_change(ctx: dict[str, Any], investigation_id: int) -> None:
-    await asyncio.to_thread(run_investigation, investigation_id)
+    await asyncio.to_thread(run_as_owner, "investigation", run_investigation, investigation_id)
 
 
 async def run_generated_test(ctx: dict[str, Any], test_id: int) -> None:
-    await asyncio.to_thread(run_test, test_id)
+    await asyncio.to_thread(run_as_owner, "test", run_test, test_id)
 
 
 class WorkerSettings:

@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse, StreamingResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from aftermath import access
 from aftermath.agents.prompts import DESCRIPTIONS, SPECS
 from aftermath.agents.providers import (
     BY_ID,
@@ -25,7 +26,12 @@ from aftermath.agents.providers import (
     resolve,
 )
 from aftermath.agents.view import ChangeView, ViewError
-from aftermath.api.deps import ACTOR
+from aftermath.api.deps import (
+    ACTOR,
+    get_analysis_or_404,
+    get_investigation_or_404,
+    get_test_or_404,
+)
 from aftermath.api.schemas import (
     AnalysisBrief,
     GeneratedTestOut,
@@ -36,7 +42,7 @@ from aftermath.api.schemas import (
     InvestigationFindingOut,
     VerdictIn,
 )
-from aftermath.config import get_settings
+from aftermath.config import Settings, get_settings
 from aftermath.db import audit
 from aftermath.db.models import (
     ChangeAnalysis,
@@ -46,6 +52,7 @@ from aftermath.db.models import (
     Repository,
     Revision,
     TestRecommendation,
+    User,
 )
 from aftermath.db.session import get_db, session_scope
 from aftermath.ingest.scanner import ensure_clone
@@ -65,8 +72,20 @@ def ai_configured() -> bool:
     return default_provider(get_settings()) is not None
 
 
-def _default() -> dict[str, Any]:
+def _ai_settings() -> Settings:
+    """The settings an AI call may use for the person asking: the server's for its owner, and
+    for everyone else only their own key."""
+    who = access.current()
     s = get_settings()
+    if who.is_admin:
+        return s
+    with session_scope() as db:
+        user = db.get(User, who.user_id) if who.user_id else None
+        return access.settings_for_user_key(user or User(handle="anonymous"), s)
+
+
+def _default(s: Settings | None = None) -> dict[str, Any]:
+    s = s or get_settings()
     p = default_provider(s)
     if p is None:
         return {"provider": None, "model": None}
@@ -106,10 +125,7 @@ def _counts(db: Session, ids: list[int]) -> dict[int, int]:
 
 
 def _get(db: Session, inv_id: int) -> Investigation:
-    inv = db.get(Investigation, inv_id)
-    if inv is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
-    return inv
+    return get_investigation_or_404(db, inv_id)
 
 
 def _test_out(t: TestRecommendation, names: dict) -> GeneratedTestOut:
@@ -123,12 +139,17 @@ def _test_out(t: TestRecommendation, names: dict) -> GeneratedTestOut:
 
 @router.get("/api/ai/status")
 def ai_status() -> dict[str, Any]:
-    s = get_settings()
-    d = _default()
+    s = _ai_settings()
+    d = _default(s)
+    who = access.current()
+    shared = 0 if who.is_admin else get_settings().public_ai_daily_limit
     return {
-        "configured": d["provider"] is not None,
+        "configured": d["provider"] is not None or shared > 0,
         "provider": d["provider"],
         "model": d["model"],
+        # "server": the owner's keys; "user": the person's own key; None: no key yet.
+        "key_source": "server" if who.is_admin else ("user" if d["provider"] else None),
+        "shared_daily_limit": shared,
         "providers": [p.id for p in PROVIDERS if is_configured(p, s)],
         "budget_tokens": s.investigation_token_budget,
         "sandbox": {
@@ -140,10 +161,16 @@ def ai_status() -> dict[str, Any]:
 
 @router.get("/api/ai/providers")
 def ai_providers() -> dict[str, Any]:
-    """Every supported provider and whether this server has it configured (never the key)."""
-    s = get_settings()
+    """Every supported provider and whether this server has it configured (never the key).
+
+    For anyone but the owner, "configured" means their own key, and only hosted providers are
+    listed (a base URL would let anyone point the server at an internal address)."""
+    s = _ai_settings()
+    admin = access.current().is_admin
     out = []
     for p in PROVIDERS:
+        if not admin and p.id not in access.PUBLIC_PROVIDERS:
+            continue
         key_var = f"AFTERMATH_{p.key_setting.upper()}" if p.key_setting else None
         base_var = (
             f"AFTERMATH_{p.base_setting.upper()}"
@@ -164,12 +191,12 @@ def ai_providers() -> dict[str, Any]:
                 "note": p.note,
             }
         )
-    return {**_default(), "providers": out}
+    return {**_default(s), "providers": out}
 
 
 @router.get("/api/ai/providers/{provider_id}/models")
 def ai_provider_models(provider_id: str) -> dict[str, Any]:
-    s = get_settings()
+    s = _ai_settings()
     p = BY_ID.get(provider_id)
     if p is None:
         raise HTTPException(status_code=404, detail="Unknown provider")
@@ -192,25 +219,54 @@ def ai_provider_models(provider_id: str) -> dict[str, Any]:
 def create_investigation(
     analysis_id: int, body: InvestigationCreate | None = None, db: Session = Depends(get_db)
 ) -> InvestigationBrief:
-    a = db.get(ChangeAnalysis, analysis_id)
-    if a is None:
-        raise HTTPException(status_code=404, detail="Analysis not found")
+    a = get_analysis_or_404(db, analysis_id)
     if a.status != "done":
         raise HTTPException(status_code=409, detail="The change analysis has not finished yet")
     body = body or InvestigationCreate()
-    cap = get_settings().max_investigations_per_day
+    s = get_settings()
+    who = access.current()
     since = datetime.now(UTC) - timedelta(days=1)
-    today = db.scalar(
-        select(func.count()).select_from(Investigation).where(Investigation.created_at >= since)
-    )
-    if cap and today >= cap:
+
+    def count(*where: Any) -> int:
+        return db.scalar(
+            select(func.count())
+            .select_from(Investigation)
+            .where(Investigation.created_at >= since, *where)
+        )
+
+    key_source, use = "server", s
+    if not who.is_admin:
+        if count(Investigation.requested_by == who.user_id) >= s.public_investigations_per_day:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Each account can run {s.public_investigations_per_day} investigations "
+                "a day on this server. Try again tomorrow.",
+            )
+        user = db.get(User, who.user_id)
+        if user is not None and user.ai_key:
+            key_source, use = "user", access.settings_for_user_key(user, s)
+        elif (
+            not s.public_ai_daily_limit
+            or count(
+                Investigation.requested_by == who.user_id, Investigation.key_source == "server"
+            )
+            >= s.public_ai_daily_limit
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail="Add your own AI key in Settings (Your AI key) to run investigations. "
+                "It is stored encrypted and used only for your runs.",
+            )
+    # The server's keys have their own daily budget, whoever spends them.
+    cap = s.max_investigations_per_day
+    if key_source == "server" and cap and count(Investigation.key_source == "server") >= cap:
         raise HTTPException(
             status_code=429,
             detail=f"The daily limit of {cap} investigations is reached "
             "(AFTERMATH_MAX_INVESTIGATIONS_PER_DAY); it protects the AI provider's budget.",
         )
     try:
-        provider, model = resolve(get_settings(), body.provider, body.model)
+        provider, model = resolve(use, body.provider, body.model)
     except ProviderError as exc:
         code = 422 if body.provider or body.model else 503
         raise HTTPException(status_code=code, detail=str(exc)) from exc
@@ -226,7 +282,9 @@ def create_investigation(
         repository_id=a.repository_id,
         provider=provider.id,
         model=model,
-        budget_tokens=get_settings().investigation_token_budget,
+        key_source=key_source,
+        requested_by=who.user_id,
+        budget_tokens=s.investigation_token_budget,
     )
     db.add(inv)
     db.flush()
@@ -245,7 +303,11 @@ def list_investigations(
     limit: int = Query(50, ge=1, le=200),
     db: Session = Depends(get_db),
 ) -> list[InvestigationBrief]:
-    q = select(Investigation).order_by(Investigation.created_at.desc(), Investigation.id.desc())
+    q = (
+        select(Investigation)
+        .where(access.repo_filter(Investigation.repository_id))
+        .order_by(Investigation.created_at.desc(), Investigation.id.desc())
+    )
     if analysis_id is not None:
         q = q.where(Investigation.analysis_id == analysis_id)
     if repo is not None:
@@ -450,6 +512,10 @@ def set_verdict(finding_id: int, body: VerdictIn, db: Session = Depends(get_db))
     f = db.get(InvestigationFinding, finding_id)
     if f is None:
         raise HTTPException(status_code=404, detail="Finding not found")
+    try:
+        _get(db, f.investigation_id)
+    except HTTPException:
+        raise HTTPException(status_code=404, detail="Finding not found") from None
     f.human_verdict = body.verdict
     f.verdict_at = _now() if body.verdict else None
     audit.record(
@@ -472,9 +538,7 @@ def side_source(
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     """A file as it is before (base) or after (head) a change, for evidence links."""
-    a = db.get(ChangeAnalysis, analysis_id)
-    if a is None:
-        raise HTTPException(status_code=404, detail="Analysis not found")
+    a = get_analysis_or_404(db, analysis_id)
     rev = db.get(Revision, a.revision_id) if a.revision_id else None
     base = a.base_sha or (rev.commit_sha if rev else None)
     if not base:
@@ -501,23 +565,25 @@ def list_tests(
 ) -> list[GeneratedTestOut]:
     q = (
         select(TestRecommendation)
-        .where(TestRecommendation.kind == "generated")
+        .join(ChangeAnalysis, ChangeAnalysis.id == TestRecommendation.analysis_id)
+        .where(
+            TestRecommendation.kind == "generated",
+            access.repo_filter(ChangeAnalysis.repository_id),
+        )
         .order_by(TestRecommendation.id.desc())
     )
     if status_:
         q = q.where(TestRecommendation.status == status_)
     if repo is not None:
-        q = q.join(ChangeAnalysis, ChangeAnalysis.id == TestRecommendation.analysis_id).where(
-            ChangeAnalysis.repository_id == repo
-        )
+        q = q.where(ChangeAnalysis.repository_id == repo)
     items = db.scalars(q.limit(limit)).all()
     names = _names(db, {t.analysis_id for t in items})
     return [_test_out(t, names) for t in items]
 
 
 def _generated(db: Session, test_id: int) -> TestRecommendation:
-    t = db.get(TestRecommendation, test_id)
-    if t is None or t.kind != "generated":
+    t = get_test_or_404(db, test_id)
+    if t.kind != "generated":
         raise HTTPException(status_code=404, detail="Generated test not found")
     return t
 
@@ -568,7 +634,7 @@ def agents(db: Session = Depends(get_db)) -> dict[str, Any]:
     stats: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     recent = db.scalars(
         select(Investigation)
-        .where(Investigation.status == "done")
+        .where(Investigation.status == "done", access.repo_filter(Investigation.repository_id))
         .order_by(Investigation.id.desc())
         .limit(200)
     ).all()
@@ -589,7 +655,11 @@ def agents(db: Session = Depends(get_db)) -> dict[str, Any]:
     verdicts = dict(
         db.execute(
             select(InvestigationFinding.human_verdict, func.count())
-            .where(InvestigationFinding.human_verdict.is_not(None))
+            .join(Investigation, Investigation.id == InvestigationFinding.investigation_id)
+            .where(
+                InvestigationFinding.human_verdict.is_not(None),
+                access.repo_filter(Investigation.repository_id),
+            )
             .group_by(InvestigationFinding.human_verdict)
         ).all()
     )
@@ -599,7 +669,7 @@ def agents(db: Session = Depends(get_db)) -> dict[str, Any]:
             func.count(),
             func.coalesce(func.sum(Investigation.cost_usd), 0.0),
             func.avg(Investigation.duration_ms),
-        ).where(Investigation.status == "done")
+        ).where(Investigation.status == "done", access.repo_filter(Investigation.repository_id))
     ).one()
     out = []
     for spec in SPECS:

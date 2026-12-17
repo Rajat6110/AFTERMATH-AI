@@ -42,6 +42,24 @@ class Settings(BaseSettings):
     rate_limit_per_minute: int = 60  # writes per user (or address) per minute
     login_rate_limit: int = 10  # password attempts per address per minute
     max_investigations_per_day: int = 25  # protects the AI provider's budget
+    # Public accounts. With allow_signup, anyone can create an account (email and password,
+    # or GitHub once the App exists). Everyone sees only their own repositories; the server's
+    # AI keys, GitHub token and GitHub App serve only the owner (the AUTH_PASSWORD sign-in and
+    # the GitHub logins in ALLOWED_GITHUB_USERS).
+    allow_signup: bool = False
+    signup_per_hour: int = 5  # new accounts per address per hour
+    signup_global_per_hour: int = 60  # new accounts per hour on the whole server
+    public_max_repos: int = 3
+    public_max_files: int = 2000  # source files indexed per repository
+    public_max_repo_mb: int = 50  # GitHub's reported size, checked before cloning
+    public_analyses_per_day: int = 30
+    public_investigations_per_day: int = 5
+    # Investigations a public user may run on the owner's AI key per day (0: bring your own).
+    public_ai_daily_limit: int = 0
+    # Set per job, never from the environment: False when a job works for another account,
+    # so neither the GitHub App nor the server's token is used for it.
+    owner_credentials: bool = True
+    max_repo_mb: int = 0  # 0: no size limit
     # Proxies in front of the API that append to X-Forwarded-For (0: ignore the header).
     trusted_proxy_hops: int = 0
     # Observability: "text" or "json" logs; an OTLP/HTTP endpoint turns on traces.
@@ -81,6 +99,9 @@ class Settings(BaseSettings):
     ollama_base_url: str | None = None  # e.g. http://localhost:11434/v1
     custom_base_url: str | None = None  # any OpenAI-compatible server or router
     custom_api_key: str | None = Field(default=None, repr=False)
+    # Whether provider keys may come from unprefixed variables such as OPENAI_API_KEY. Copies
+    # of the settings made for a user's own key turn this off.
+    ai_env_fallback: bool = True
     ai_max_output_tokens: int | None = None  # override the provider's default output limit
     # USD per million tokens, for providers that do not report cost (Claude prices are built in).
     ai_price_input: float | None = None

@@ -6,17 +6,62 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from aftermath import access
 from aftermath.api.schemas import AnalysisBrief, RepoOut, RevisionOut, RunOut
-from aftermath.db.models import AnalysisRun, ChangeAnalysis, Repository, Revision
+from aftermath.db.models import (
+    AnalysisRun,
+    ChangeAnalysis,
+    Investigation,
+    Repository,
+    Revision,
+    TestRecommendation,
+)
 
-ACTOR = "local-user"  # replaced by the signed-in GitHub user once auth lands (Phase 5)
+ACTOR = "local-user"  # the audit log records the signed-in person in its place
 
 
 def get_repo_or_404(db: Session, repo_id: int) -> Repository:
+    """The repository, if the person asking may see it. Someone else's answers 404."""
     repo = db.get(Repository, repo_id)
-    if repo is None:
+    if repo is None or not access.can_see(repo):
         raise HTTPException(status_code=404, detail="Repository not found")
     return repo
+
+
+def _visible(db: Session, repository_id: int) -> bool:
+    repo = db.get(Repository, repository_id)
+    return repo is not None and access.can_see(repo)
+
+
+def get_analysis_or_404(db: Session, analysis_id: int) -> ChangeAnalysis:
+    a = db.get(ChangeAnalysis, analysis_id)
+    if a is None or not _visible(db, a.repository_id):
+        raise HTTPException(status_code=404, detail="Analysis not found")
+    return a
+
+
+def get_investigation_or_404(db: Session, inv_id: int) -> Investigation:
+    inv = db.get(Investigation, inv_id)
+    if inv is None or not _visible(db, inv.repository_id):
+        raise HTTPException(status_code=404, detail="Investigation not found")
+    return inv
+
+
+def get_test_or_404(db: Session, test_id: int) -> TestRecommendation:
+    t = db.get(TestRecommendation, test_id)
+    if t is None:
+        raise HTTPException(status_code=404, detail="Test not found")
+    a = db.get(ChangeAnalysis, t.analysis_id)
+    if a is None or not _visible(db, a.repository_id):
+        raise HTTPException(status_code=404, detail="Test not found")
+    return t
+
+
+def require_admin() -> access.Principal:
+    who = access.current()
+    if not who.is_admin:
+        raise HTTPException(status_code=403, detail="Only the owner of this server can do that")
+    return who
 
 
 def latest_runs(db: Session, repo_ids: list[int]) -> dict[int, AnalysisRun]:

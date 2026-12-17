@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Button, Spinner } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
-import { useAiProviders, useInvestigations } from "@/lib/hooks";
+import { useAiProviders, useAiStatus, useInvestigations, usePublicAccount } from "@/lib/hooks";
 import type { InvestigationBrief } from "@/lib/types";
 
 const STORE = "aftermath.ai.choice";
@@ -62,9 +62,12 @@ export function InvestigateButton({ analysisId }: { analysisId: number }) {
     },
   });
 
-  const off = providers.data && configured.length === 0;
+  const publicAccount = usePublicAccount();
+  // A public account with no key of its own may have a few runs a day on the server's key.
+  const shared = configured.length === 0 && (useAiStatus().data?.shared_daily_limit ?? 0) > 0;
+  const off = providers.data && configured.length === 0 && !shared;
   const running = latest && (latest.status === "queued" || latest.status === "running");
-  const ready = !!choice?.provider && !!choice.model.trim();
+  const ready = shared || (!!choice?.provider && !!choice.model.trim());
   const label = configured.find((p) => p.id === choice?.provider)?.label;
 
   return (
@@ -80,13 +83,21 @@ export function InvestigateButton({ analysisId }: { analysisId: number }) {
             onClick={() => (ready ? start.mutate() : setOpen(true))}
             disabled={start.isPending || off}
             className="rounded-r-none"
-            title={off ? "Configure an AI provider on the server to enable investigations" : `${label ?? ""} · ${choice?.model ?? ""}`}
+            title={
+              off
+                ? publicAccount
+                  ? "Add your AI key in Settings to enable investigations"
+                  : "Configure an AI provider on the server to enable investigations"
+                : shared
+                  ? "Runs on this server's shared AI allowance"
+                  : `${label ?? ""} · ${choice?.model ?? ""}`
+            }
           >
             {start.isPending ? <Spinner /> : <Sparkles size={15} className="text-accent" />} Investigate with AI
           </Button>
           <Button
             onClick={() => setOpen(!open)}
-            disabled={off}
+            disabled={off || shared}
             aria-label="Choose the provider and model"
             aria-expanded={open}
             className="rounded-l-none border-l-0 px-2"
@@ -141,6 +152,11 @@ export function InvestigateButton({ analysisId }: { analysisId: number }) {
             {start.isPending && <Spinner />} Investigate
           </Button>
         </div>
+      )}
+      {off && publicAccount && (
+        <Link href="/settings" className="text-[12.5px] text-accent hover:underline">
+          Add your AI key
+        </Link>
       )}
       {start.isError && <span className="text-[12px] text-seed">{(start.error as Error).message}</span>}
     </div>

@@ -11,6 +11,7 @@ import type {
   Health,
   InvestigationBrief,
   InvestigationDetail,
+  Me,
   Overview,
   Repo,
 } from "./types";
@@ -70,6 +71,21 @@ export function useAnalysis(id: number) {
     refetchInterval: (q) => (analysisActive(q.state.data) ? 800 : false),
     enabled: id > 0,
   });
+}
+
+/** Who is signed in, and how this server lets people sign in. */
+export function useMe() {
+  return useQuery({
+    queryKey: ["me"],
+    queryFn: () => api.get<Me>("/api/auth/me"),
+    staleTime: 60_000,
+  });
+}
+
+/** True for anyone but the server's owner: they see their own things and use their own AI key. */
+export function usePublicAccount() {
+  const me = useMe().data;
+  return !!me?.account && !me.account.is_admin;
 }
 
 export function useAiStatus() {

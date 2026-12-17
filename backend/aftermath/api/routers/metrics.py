@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from aftermath import access
 from aftermath.db.models import (
     AnalysisRun,
     ChangeAnalysis,
@@ -60,11 +61,13 @@ def _summary(statuses: list[str], durations: list[int | None]) -> dict[str, Any]
 def metrics(db: Session = Depends(get_db)) -> dict[str, Any]:
     scans = db.execute(
         select(AnalysisRun.status, AnalysisRun.started_at, AnalysisRun.completed_at)
+        .where(access.repo_filter(AnalysisRun.repository_id))
         .order_by(AnalysisRun.id.desc())
         .limit(WINDOW)
     ).all()
     analyses = db.execute(
         select(ChangeAnalysis.status, ChangeAnalysis.duration_ms)
+        .where(access.repo_filter(ChangeAnalysis.repository_id))
         .order_by(ChangeAnalysis.id.desc())
         .limit(WINDOW)
     ).all()
@@ -77,6 +80,7 @@ def metrics(db: Session = Depends(get_db)) -> dict[str, Any]:
             Investigation.input_tokens,
             Investigation.output_tokens,
         )
+        .where(access.repo_filter(Investigation.repository_id))
         .order_by(Investigation.id.desc())
         .limit(WINDOW)
     ).all()
@@ -91,8 +95,11 @@ def metrics(db: Session = Depends(get_db)) -> dict[str, Any]:
     )
 
     generated = db.execute(
-        select(TestRecommendation.status, TestRecommendation.results).where(
-            TestRecommendation.kind == "generated"
+        select(TestRecommendation.status, TestRecommendation.results)
+        .join(ChangeAnalysis, ChangeAnalysis.id == TestRecommendation.analysis_id)
+        .where(
+            TestRecommendation.kind == "generated",
+            access.repo_filter(ChangeAnalysis.repository_id),
         )
     ).all()
     verdicts = Counter(
@@ -104,8 +111,11 @@ def metrics(db: Session = Depends(get_db)) -> dict[str, Any]:
     reviews = Counter(
         v
         for (v,) in db.execute(
-            select(InvestigationFinding.human_verdict).where(
-                InvestigationFinding.human_verdict.is_not(None)
+            select(InvestigationFinding.human_verdict)
+            .join(Investigation, Investigation.id == InvestigationFinding.investigation_id)
+            .where(
+                InvestigationFinding.human_verdict.is_not(None),
+                access.repo_filter(Investigation.repository_id),
             )
         ).all()
     )

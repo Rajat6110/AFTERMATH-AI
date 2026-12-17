@@ -103,6 +103,8 @@ def provider_key(p: Provider, settings: Settings) -> str | None:
     key = getattr(settings, p.key_setting, None) if p.key_setting else None
     if key:
         return key
+    if not settings.ai_env_fallback:
+        return None
     for name in p.key_env:
         if os.environ.get(name):
             return os.environ[name]

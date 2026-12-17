@@ -10,7 +10,7 @@ import { LogoMark } from "@/components/shell/Logo";
 import { Shockwave } from "@/components/shell/Shockwave";
 import { motion } from "motion/react";
 
-type Me = { enabled: boolean; user: string | null; methods: { password: boolean; github: boolean } };
+import type { Me } from "@/lib/types";
 
 export default function LoginPage() {
   return (
@@ -20,21 +20,51 @@ export default function LoginPage() {
   );
 }
 
+type Mode = "signin" | "signup" | "owner";
+
+function Field({
+  label,
+  hint,
+  ...props
+}: { label: string; hint?: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+  return (
+    <label className="block text-[13px] text-muted">
+      {label}
+      <input
+        {...props}
+        className="mt-1.5 h-11 w-full rounded-[10px] border border-line-strong bg-panel-2 px-3 text-[15px] text-ink focus:border-accent/60 focus:outline-none"
+      />
+      {hint && <span className="mt-1 block text-[12px] text-faint">{hint}</span>}
+    </label>
+  );
+}
+
 function Login() {
   const params = useSearchParams();
   const raw = params.get("next") ?? "/";
   const next = raw.startsWith("/") && !raw.startsWith("//") ? raw : "/";
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/api/auth/me") });
+  const [chosen, setMode] = useState<Mode | null>(params.get("mode") === "signup" ? "signup" : null);
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const signupOn = !!me.data?.methods.signup;
+  const mode: Mode = chosen ?? (signupOn ? "signin" : "owner");
+
+  function choose(m: Mode) {
+    setMode(m);
+    setError(null);
+  }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      await api.post("/api/auth/login", { password });
+      if (mode === "signup") await api.post("/api/auth/signup", { email, password });
+      else if (mode === "signin") await api.post("/api/auth/login", { email, password });
+      else await api.post("/api/auth/login", { password });
       window.location.assign(next);
     } catch (err) {
       setError((err as Error).message);
@@ -84,7 +114,36 @@ function Login() {
               <p className="text-[13px] text-muted">What a change can reach</p>
             </div>
           </div>
-          <h2 className="text-[22px] font-semibold text-ink">Sign in</h2>
+          {signupOn && mode !== "owner" ? (
+            <div className="flex gap-1 rounded-[11px] border border-line bg-panel-2 p-1" role="tablist" aria-label="Sign in or create an account">
+              {(
+                [
+                  ["signin", "Sign in"],
+                  ["signup", "Create account"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  role="tab"
+                  aria-selected={mode === id}
+                  onClick={() => choose(id)}
+                  className={`h-9 flex-1 rounded-lg text-[13.5px] transition-colors ${
+                    mode === id ? "bg-white/[0.09] text-ink ring-1 ring-white/15" : "text-faint hover:text-ink"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <h2 className="text-[22px] font-semibold text-ink">{mode === "owner" && signupOn ? "Owner sign-in" : "Sign in"}</h2>
+          )}
+          {mode === "signup" && (
+            <p className="mt-4 text-[13.5px] leading-relaxed text-muted">
+              Connect up to three public GitHub repositories and trace their changes. Your repositories and runs are
+              visible only to you. AI investigations use your own provider key.
+            </p>
+          )}
           {m && !m.enabled && (
             <p className="mt-3 text-[13.5px] leading-relaxed text-muted">
               Sign-in is not turned on for this server, so everyone who can reach it has access.{" "}
@@ -98,38 +157,69 @@ function Login() {
               <Spinner /> Waking the server. On the free tier this can take up to a minute.
             </p>
           )}
-          {m?.methods.github && (
-            <a href={`/api/auth/github/start?next=${encodeURIComponent(next)}`} className="mt-6 block">
-              <Button className="h-10 w-full">
-                <Github size={15} /> Sign in with GitHub
-              </Button>
-            </a>
+          {m?.methods.github && mode !== "owner" && (
+            <>
+              <a href={`/api/auth/github/start?next=${encodeURIComponent(next)}`} className="mt-6 block">
+                <Button className="h-10 w-full">
+                  <Github size={15} /> {mode === "signup" ? "Continue with GitHub" : "Sign in with GitHub"}
+                </Button>
+              </a>
+              {(signupOn || m.methods.password) && (
+                <p className="my-4 text-center text-[12px] text-faint">{signupOn ? "or with your email" : "or with the password"}</p>
+              )}
+            </>
           )}
-          {m?.methods.github && m?.methods.password && (
-            <p className="my-4 text-center text-[12px] text-faint">or with the password</p>
-          )}
-          {m?.methods.password && (
-            <form onSubmit={submit} className={m?.methods.github ? "space-y-3" : "mt-6 space-y-3"}>
-              <label className="block text-[13px] text-muted">
-                Password
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
+          {m && (mode !== "owner" ? signupOn : m.methods.password) && (
+            <form onSubmit={submit} className={m.methods.github && mode !== "owner" ? "space-y-3" : "mt-6 space-y-3"}>
+              {mode !== "owner" && (
+                <Field
+                  label="Email"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
                   autoFocus
-                  autoComplete="current-password"
-                  className="mt-1.5 h-11 w-full rounded-[10px] border border-line-strong bg-panel-2 px-3 text-[15px] text-ink focus:border-accent/60 focus:outline-none"
+                  required
                 />
-              </label>
+              )}
+              <Field
+                label="Password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoFocus={mode === "owner"}
+                autoComplete={mode === "signup" ? "new-password" : "current-password"}
+                minLength={mode === "signup" ? 10 : undefined}
+                hint={mode === "signup" ? "At least 10 characters." : undefined}
+                required
+              />
               {error && (
                 <p role="alert" className="text-[13px] text-seed">
                   {error}
                 </p>
               )}
-              <Button type="submit" variant="primary" className="h-11 w-full" disabled={busy || !password}>
-                {busy && <Spinner />} Sign in
+              <Button
+                type="submit"
+                variant="primary"
+                className="h-11 w-full"
+                disabled={busy || !password || (mode !== "owner" && !email)}
+              >
+                {busy && <Spinner />} {mode === "signup" ? "Create account" : "Sign in"}
               </Button>
             </form>
+          )}
+          {m && signupOn && m.methods.password && (
+            <p className="mt-6 text-center text-[12.5px] text-faint">
+              {mode === "owner" ? (
+                <button onClick={() => choose("signin")} className="hover:text-ink">
+                  Back to account sign-in
+                </button>
+              ) : (
+                <button onClick={() => choose("owner")} className="hover:text-ink" data-testid="owner-sign-in">
+                  Run this server? Sign in with the owner password
+                </button>
+              )}
+            </p>
           )}
         </motion.div>
       </section>

@@ -1,14 +1,28 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Settings } from "lucide-react";
+import { useState } from "react";
 import { GitHubAppCard } from "@/components/github/GitHubAppCard";
 import { AiProvidersCard } from "@/components/investigations/AiProvidersCard";
-import { Card, PageHeader, StatRow } from "@/components/ui/primitives";
+import { YourAiKeyCard } from "@/components/investigations/YourAiKeyCard";
+import { Button, Card, PageHeader, Spinner, StatRow } from "@/components/ui/primitives";
+import { useMe } from "@/lib/hooks";
 import { api } from "@/lib/api";
 import { bytes } from "@/lib/format";
 
+interface Limits {
+  repositories: number;
+  files_per_repository: number;
+  repository_mb: number;
+  analyses_per_day: number;
+  investigations_per_day: number;
+  shared_ai_per_day: number;
+}
+
 interface SettingsView {
+  admin: boolean;
+  limits: Limits | null;
   allowed_git_hosts: string[];
   allow_local_repos: boolean;
   github_token_configured: boolean;
@@ -32,19 +46,61 @@ function Patterns({ items }: { items: string[] }) {
   );
 }
 
+function AccountCard({ limits }: { limits: Limits }) {
+  const me = useMe().data;
+  const [confirm, setConfirm] = useState("");
+  const del = useMutation({
+    mutationFn: () => api.del("/api/me"),
+    onSuccess: () => window.location.assign("/login"),
+  });
+  const email = me?.account?.email ?? me?.user ?? "";
+  return (
+    <Card title="Your account" subtitle="What each account can use on this server">
+      <StatRow label="Signed in as" value={me?.user?.replace(/^github:/, "")} />
+      <StatRow label="Repositories" value={`up to ${limits.repositories}`} />
+      <StatRow label="Repository size" value={`${limits.repository_mb} MB, ${limits.files_per_repository.toLocaleString()} files`} />
+      <StatRow label="Change analyses" value={`${limits.analyses_per_day} a day`} />
+      <StatRow label="AI investigations" value={`${limits.investigations_per_day} a day, with your key`} />
+      <details className="mt-4 text-[13px] text-muted">
+        <summary className="cursor-pointer text-faint hover:text-ink">Delete account</summary>
+        <p className="mt-2 leading-relaxed">
+          Deletes your account, your repositories and everything Aftermath made from them. Type{" "}
+          <span className="text-ink">{email}</span> to confirm.
+        </p>
+        <input
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          aria-label="Type your email to confirm"
+          className="mt-2 h-9 w-full rounded-lg border border-line-strong bg-panel-2 px-2 text-[13px] text-ink"
+        />
+        <Button className="mt-2" disabled={confirm.trim().toLowerCase() !== email.toLowerCase() || del.isPending} onClick={() => del.mutate()}>
+          {del.isPending && <Spinner />} Delete my account
+        </Button>
+        {del.isError && <p className="mt-2 text-seed">{(del.error as Error).message}</p>}
+      </details>
+    </Card>
+  );
+}
+
 export default function SettingsPage() {
   const { data } = useQuery({ queryKey: ["settings"], queryFn: () => api.get<SettingsView>("/api/settings") });
+  const admin = data?.admin ?? true;
   return (
     <>
       <PageHeader
         section="System"
         icon={<Settings size={26} />}
         title="Settings"
-        description="How this server connects to GitHub and to AI providers, and what it refuses to read."
+        description={
+          admin
+            ? "How this server connects to GitHub and to AI providers, and what it refuses to read."
+            : "Your AI key, your account's limits, and what Aftermath refuses to read."
+        }
       />
       {data && (
         <div className="grid gap-5 lg:grid-cols-2">
-          <GitHubAppCard tokenConfigured={data.github_token_configured} />
+          {admin ? <GitHubAppCard tokenConfigured={data.github_token_configured} /> : <YourAiKeyCard />}
+          {!admin && data.limits && <AccountCard limits={data.limits} />}
           <Card title="Ingestion">
             <StatRow label="Job runner" value={data.job_backend} />
             <StatRow label="History depth" value={`${data.clone_depth} commits`} />
@@ -74,7 +130,7 @@ export default function SettingsPage() {
               ))}
             </div>
           </Card>
-          <AiProvidersCard />
+          {admin && <AiProvidersCard />}
         </div>
       )}
     </>

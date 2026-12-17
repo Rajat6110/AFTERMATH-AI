@@ -100,6 +100,8 @@ def find_installation(owner: str, name: str, settings: Settings | None = None) -
 def token_for(installation_id: int | None, settings: Settings | None = None) -> str | None:
     """The App's installation token for a repository, else the server's personal token."""
     s = settings or get_settings()
+    if not s.owner_credentials:
+        return None
     if installation_id and app_configured(s):
         return installation_token(installation_id, s)
     return s.github_token

@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aftermath.api.deps import ACTOR, get_repo_or_404
+from aftermath import access
+from aftermath.api.deps import ACTOR, get_analysis_or_404, get_repo_or_404
 from aftermath.api.schemas import (
     AnalysisBrief,
     AnalysisCreate,
@@ -44,10 +46,7 @@ def _brief(a: ChangeAnalysis, name: str | None = None) -> AnalysisBrief:
 
 
 def _get(db: Session, analysis_id: int) -> ChangeAnalysis:
-    a = db.get(ChangeAnalysis, analysis_id)
-    if a is None:
-        raise HTTPException(status_code=404, detail="Analysis not found")
-    return a
+    return get_analysis_or_404(db, analysis_id)
 
 
 @router.post(
@@ -59,6 +58,22 @@ def create_analysis(repo_id: int, body: AnalysisCreate, db: Session = Depends(ge
     repo = get_repo_or_404(db, repo_id)
     if not repo.latest_revision_id:
         raise HTTPException(status_code=409, detail="Scan the repository before analysing changes")
+    who = access.current()
+    cap = get_settings().public_analyses_per_day
+    if not who.is_admin and cap:
+        since = datetime.now(UTC) - timedelta(days=1)
+        today = db.scalar(
+            select(func.count())
+            .select_from(ChangeAnalysis)
+            .join(Repository, Repository.id == ChangeAnalysis.repository_id)
+            .where(Repository.owner_id == who.user_id, ChangeAnalysis.created_at >= since)
+        )
+        if today >= cap:
+            raise HTTPException(
+                status_code=429,
+                detail=f"Each account can run {cap} change analyses a day on this server. "
+                "Try again tomorrow.",
+            )
     a = ChangeAnalysis(repository_id=repo.id, kind=body.kind, title=body.title)
     if body.kind == "commit":
         if not body.commit:
@@ -111,6 +126,7 @@ def recent_analyses(limit: int = Query(10, ge=1, le=100), db: Session = Depends(
     rows = db.execute(
         select(ChangeAnalysis, Repository)
         .join(Repository, Repository.id == ChangeAnalysis.repository_id)
+        .where(access.repo_filter(ChangeAnalysis.repository_id))
         .order_by(ChangeAnalysis.id.desc())
         .limit(limit)
     ).all()
@@ -231,7 +247,9 @@ def branches(repo_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
         out = git.run_git(
             ["ls-remote", "--heads", repo.url],
             timeout=30,
-            extra=git._auth_args(repo.url, settings.github_token),
+            extra=git._auth_args(
+                repo.url, settings.github_token if access.owner_is_admin(db, repo) else None
+            ),
         )
         names = sorted(
             line.split("refs/heads/", 1)[1] for line in out.splitlines() if "refs/heads/" in line
@@ -248,7 +266,12 @@ def pulls(repo_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
         return {"available": False, "pulls": []}
     from aftermath.ingest.scanner import clone_token
 
-    token = clone_token(repo.installation_id, get_settings())  # the App's token, else the PAT
+    # The App's token, else the server's token: only for the owner's own repositories.
+    token = (
+        clone_token(repo.installation_id, get_settings())
+        if access.owner_is_admin(db, repo)
+        else None
+    )
     headers = {"Accept": "application/vnd.github+json", "User-Agent": "aftermath"}
     if token:
         headers["Authorization"] = f"Bearer {token}"

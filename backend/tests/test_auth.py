@@ -24,7 +24,9 @@ def password(monkeypatch):
 def test_open_without_sign_in_configured(client):
     assert client.get("/api/repos").status_code == 200
     me = client.get("/api/auth/me").json()
-    assert me == {"enabled": False, "user": None, "methods": {"password": False, "github": False}}
+    assert me["enabled"] is False
+    assert me["user"] == "owner" and me["account"]["is_admin"] is True
+    assert me["methods"] == {"password": False, "github": False, "signup": False}
 
 
 def test_password_sign_in_protects_the_api(client, password):
@@ -38,9 +40,9 @@ def test_password_sign_in_protects_the_api(client, password):
     ok = client.post("/api/auth/login", json={"password": "correct horse"})
     assert ok.status_code == 200 and auth.COOKIE in ok.cookies
     assert client.get("/api/repos").status_code == 200
-    assert client.get("/api/auth/me").json()["user"] == "admin"
+    assert client.get("/api/auth/me").json()["user"] == "owner"
     actions = [(e["action"], e["actor"]) for e in client.get("/api/audit").json()]
-    assert ("auth.signed_in", "admin") in actions and ("auth.failed", "anonymous") in actions
+    assert ("auth.signed_in", "owner") in actions and ("auth.failed", "anonymous") in actions
     client.post("/api/auth/logout")
     client.cookies.clear()
     assert client.get("/api/repos").status_code == 401
@@ -68,7 +70,7 @@ def test_signed_in_user_is_the_audit_actor(client, password, sample_repo):
 
     wait_for_inline_jobs()
     events = client.get("/api/audit").json()
-    assert any(e["action"] == "repo.connected" and e["actor"] == "admin" for e in events), events[
+    assert any(e["action"] == "repo.connected" and e["actor"] == "owner" for e in events), events[
         :5
     ]
 

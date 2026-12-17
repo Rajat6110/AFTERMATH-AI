@@ -14,15 +14,16 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from aftermath.api.deps import ACTOR, get_repo_or_404
+from aftermath import access
+from aftermath.api.deps import ACTOR, get_investigation_or_404, get_repo_or_404, require_admin
 from aftermath.config import get_settings
 from aftermath.db import audit
 from aftermath.db.models import (
     ChangeAnalysis,
     GitHubCheck,
-    Investigation,
     Repository,
     ReviewDraft,
+    User,
 )
 from aftermath.db.session import get_db
 from aftermath.github import client, drafts, stored
@@ -43,7 +44,24 @@ def github_status() -> dict[str, Any]:
     s = get_settings()
     configured = app_configured(s)
     slug = s.github_app_slug
+    if not access.current().is_admin:
+        # Other accounts learn only whether the server's App exists, nothing about its setup.
+        return {
+            "app_configured": configured,
+            "app_source": None,
+            "app_slug": None,
+            "app_url": None,
+            "install_url": None,
+            "webhook_secret_configured": False,
+            "token_configured": False,
+            "oauth_configured": bool(s.github_oauth_client_id and s.github_oauth_client_secret),
+            "allowed_github_users": [],
+            "webhook_url": None,
+            "public_url": s.public_url,
+            "admin": False,
+        }
     return {
+        "admin": True,
         "app_configured": configured,
         "app_source": stored.source(s),
         "app_slug": slug,
@@ -88,6 +106,7 @@ def manifest(name: str) -> dict[str, Any]:
 @router.get("/api/github/manifest")
 def github_manifest(org: str | None = Query(None, max_length=39, pattern=r"^[A-Za-z0-9-]+$")):
     """The form a browser posts to GitHub to create the App in one step."""
+    require_admin()
     s = get_settings()
     if app_configured(s):
         raise HTTPException(status_code=409, detail="A GitHub App is already connected")
@@ -125,6 +144,7 @@ def github_manifest_callback(
     db: Session = Depends(get_db),
 ):
     """GitHub sends the browser back here with a one-time code for the new App's credentials."""
+    require_admin()
     s = get_settings()
     expected = request.cookies.get(STATE_COOKIE)
     if not expected or not secrets.compare_digest(expected, state):
@@ -175,6 +195,7 @@ def github_manifest_callback(
 @router.delete("/api/github/app")
 def github_forget_app(db: Session = Depends(get_db)) -> dict[str, Any]:
     """Forget an App created from the UI. Delete it on GitHub too (its settings page)."""
+    require_admin()
     s = get_settings()
     if stored.source(s) != "saved":
         raise HTTPException(
@@ -215,6 +236,7 @@ def update_repo_github(
 ) -> dict[str, Any]:
     """A person decides which GitHub writes Aftermath may make for this repository."""
     repo = get_repo_or_404(db, repo_id)
+    require_admin()
     if repo.provider != "github":
         raise HTTPException(status_code=409, detail="Only GitHub repositories have GitHub settings")
     changes = body.model_dump(exclude_none=True)
@@ -228,13 +250,19 @@ def update_repo_github(
 
 
 def _repo(db: Session, full_name: str) -> Repository | None:
+    """The owner's copy of a repository: webhooks act only for the server's own accounts."""
     owner, _, name = full_name.partition("/")
+    admins = select(User.id).where(User.is_admin.is_(True))
     return db.scalar(
-        select(Repository).where(
+        select(Repository)
+        .where(
             Repository.provider == "github",
             func.lower(Repository.owner) == owner.lower(),
             func.lower(Repository.name) == name.lower(),
+            (Repository.owner_id.is_(None)) | (Repository.owner_id.in_(admins)),
         )
+        .order_by(Repository.id)
+        .limit(1)
     )
 
 
@@ -404,16 +432,35 @@ def _drafts(db: Session, inv_id: int) -> list[DraftOut]:
     return [DraftOut.model_validate(d) for d in rows]
 
 
+def _draft(db: Session, draft_id: int) -> ReviewDraft:
+    d = db.get(ReviewDraft, draft_id)
+    if d is None:
+        raise HTTPException(status_code=404, detail="Draft not found")
+    get_investigation_or_404(db, d.investigation_id)  # 404 unless the person can see it
+    return d
+
+
+def _owners_repo(db: Session, repo_id: int) -> None:
+    """Writing to GitHub goes through the owner's App, so only the owner's repositories may."""
+    repo = db.get(Repository, repo_id)
+    if repo is None or not access.owner_is_admin(db, repo):
+        raise HTTPException(
+            status_code=403,
+            detail="Review comments are posted through the server owner's GitHub App, "
+            "so they are available only on the owner's repositories",
+        )
+
+
 @router.get("/api/investigations/{inv_id}/review-drafts", response_model=list[DraftOut])
 def list_drafts(inv_id: int, db: Session = Depends(get_db)) -> list[DraftOut]:
-    if db.get(Investigation, inv_id) is None:
-        raise HTTPException(status_code=404, detail="Investigation not found")
+    get_investigation_or_404(db, inv_id)
     return _drafts(db, inv_id)
 
 
 @router.post("/api/investigations/{inv_id}/review-drafts", response_model=list[DraftOut])
 def make_drafts(inv_id: int, db: Session = Depends(get_db)) -> list[DraftOut]:
     """Draft line comments from the findings. Drafting writes nothing to GitHub."""
+    _owners_repo(db, get_investigation_or_404(db, inv_id).repository_id)
     try:
         drafts.build_drafts(inv_id)
     except drafts.DraftError as exc:
@@ -424,9 +471,7 @@ def make_drafts(inv_id: int, db: Session = Depends(get_db)) -> list[DraftOut]:
 
 @router.patch("/api/review-drafts/{draft_id}", response_model=DraftOut)
 def edit_draft(draft_id: int, body: DraftEdit, db: Session = Depends(get_db)) -> DraftOut:
-    d = db.get(ReviewDraft, draft_id)
-    if d is None:
-        raise HTTPException(status_code=404, detail="Draft not found")
+    d = _draft(db, draft_id)
     if d.status == "posted":
         raise HTTPException(status_code=409, detail="Posted comments are edited on GitHub")
     d.body = body.body
@@ -437,6 +482,9 @@ def edit_draft(draft_id: int, body: DraftEdit, db: Session = Depends(get_db)) ->
 @router.post("/api/review-drafts/{draft_id}/post", response_model=DraftOut)
 def approve_and_post(draft_id: int, db: Session = Depends(get_db)) -> DraftOut:
     """A person approves this one comment; it is posted to the pull request now."""
+    _owners_repo(
+        db, get_investigation_or_404(db, _draft(db, draft_id).investigation_id).repository_id
+    )
     audit.record(db, "github.review_comment.approved", None, actor=ACTOR, draft_id=draft_id)
     db.commit()
     try:
@@ -448,9 +496,7 @@ def approve_and_post(draft_id: int, db: Session = Depends(get_db)) -> DraftOut:
 
 @router.delete("/api/review-drafts/{draft_id}", status_code=204)
 def discard_draft(draft_id: int, db: Session = Depends(get_db)) -> None:
-    d = db.get(ReviewDraft, draft_id)
-    if d is None:
-        raise HTTPException(status_code=404, detail="Draft not found")
+    d = _draft(db, draft_id)
     if d.status == "posted":
         raise HTTPException(status_code=409, detail="Posted comments are deleted on GitHub")
     db.delete(d)

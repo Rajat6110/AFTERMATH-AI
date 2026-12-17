@@ -42,12 +42,34 @@ class Base(DeclarativeBase):
     metadata = MetaData(naming_convention=NAMING)
 
 
+class User(Base):
+    """A person who signs in. The owner (admin) can see and do everything; everyone else sees
+    only their own repositories and what was made from them."""
+
+    __tablename__ = "app_user"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # "owner" for the server's own password sign-in; "email:..." or "github:..." otherwise.
+    handle: Mapped[str] = mapped_column(String(320), unique=True)
+    email: Mapped[str | None] = mapped_column(String(320), unique=True)
+    github_login: Mapped[str | None] = mapped_column(String(64), unique=True)
+    password_hash: Mapped[str | None] = mapped_column(String(255))
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False)
+    # The person's own AI provider key, encrypted (see aftermath.access); never sent back.
+    ai_provider: Mapped[str | None] = mapped_column(String(32))
+    ai_model: Mapped[str | None] = mapped_column(String(200))
+    ai_key: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
 class Repository(Base):
     __tablename__ = "repository"
-    __table_args__ = (UniqueConstraint("url", name="uq_repository_url"),)
+    __table_args__ = (UniqueConstraint("owner_id", "url", name="uq_repository_owner_url"),)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     provider: Mapped[str] = mapped_column(String(32))  # github | git | local
+    owner_id: Mapped[int | None] = mapped_column(ForeignKey("app_user.id", ondelete="CASCADE"))
     owner: Mapped[str] = mapped_column(String(255))
     name: Mapped[str] = mapped_column(String(255))
     url: Mapped[str] = mapped_column(String(1024))
@@ -149,6 +171,7 @@ class AuditEvent(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     actor: Mapped[str] = mapped_column(String(255), default="system")
+    owner_id: Mapped[int | None] = mapped_column(Integer, index=True)  # whose audit log it is in
     action: Mapped[str] = mapped_column(String(64))
     target: Mapped[str | None] = mapped_column(String(1024))
     details: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
@@ -341,6 +364,9 @@ class Investigation(Base):
         String(32), default="anthropic", server_default="anthropic"
     )
     model: Mapped[str] = mapped_column(String(200))
+    # Whose AI key pays for it: "server" (the owner's keys) or "user" (the requester's own key).
+    key_source: Mapped[str] = mapped_column(String(8), default="server", server_default="server")
+    requested_by: Mapped[int | None] = mapped_column(Integer)
     error: Mapped[str | None] = mapped_column(Text)
     input_tokens: Mapped[int] = mapped_column(Integer, default=0)
     output_tokens: Mapped[int] = mapped_column(Integer, default=0)

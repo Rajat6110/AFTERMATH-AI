@@ -596,10 +596,35 @@ export interface InvestigationEvent {
   created_at: string;
 }
 
+export interface AiKeySummary {
+  configured: boolean;
+  provider: string | null;
+  model: string | null;
+  hint: string | null;
+}
+
+export interface Account {
+  id: number;
+  name: string;
+  email: string | null;
+  github: string | null;
+  is_admin: boolean;
+  ai_key: AiKeySummary;
+}
+
+export interface Me {
+  enabled: boolean;
+  user: string | null;
+  account: Account | null;
+  methods: { password: boolean; github: boolean; signup: boolean };
+}
+
 export interface AiStatus {
   configured: boolean;
   provider: string | null;
   model: string | null;
+  key_source?: "server" | "user" | null;
+  shared_daily_limit?: number;
   providers: string[];
   budget_tokens: number;
   sandbox: { mode: string; available: boolean };

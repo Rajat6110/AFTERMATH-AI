@@ -16,6 +16,7 @@ from aftermath.agents.pipeline import run_investigation
 from aftermath.config import get_settings
 from aftermath.impact.engine import run_analysis
 from aftermath.ingest.scanner import run_scan
+from aftermath.jobs.owner import run_as_owner
 from aftermath.sandbox.runner import run_test
 
 log = logging.getLogger(__name__)
@@ -42,29 +43,29 @@ async def _arq_enqueue(function: str, *args: object) -> None:
         await redis.aclose()
 
 
-def _enqueue(arq_function: str, inline: Callable[[int], None], job_id: int) -> None:
+def _enqueue(arq_function: str, inline: Callable[[int], None], job_id: int, kind: str) -> None:
     if get_settings().job_backend == "arq":
         asyncio.run(_arq_enqueue(arq_function, job_id))
         return
-    fut = _inline_pool().submit(inline, job_id)
+    fut = _inline_pool().submit(run_as_owner, kind, inline, job_id)
     _inflight.append(fut)
     _inflight[:] = [f for f in _inflight if not f.done()]
 
 
 def enqueue_scan(run_id: int) -> None:
-    _enqueue("scan_repository", run_scan, run_id)
+    _enqueue("scan_repository", run_scan, run_id, "scan")
 
 
 def enqueue_analysis(analysis_id: int) -> None:
-    _enqueue("analyze_change", run_analysis, analysis_id)
+    _enqueue("analyze_change", run_analysis, analysis_id, "analysis")
 
 
 def enqueue_investigation(investigation_id: int) -> None:
-    _enqueue("investigate_change", run_investigation, investigation_id)
+    _enqueue("investigate_change", run_investigation, investigation_id, "investigation")
 
 
 def enqueue_test_run(test_id: int) -> None:
-    _enqueue("run_generated_test", run_test, test_id)
+    _enqueue("run_generated_test", run_test, test_id, "test")
 
 
 def wait_for_inline_jobs(timeout: float = 120) -> None:

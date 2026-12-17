@@ -49,7 +49,7 @@ def github_enabled(s: Settings | None = None) -> bool:
 
 def auth_enabled(s: Settings | None = None) -> bool:
     s = s or get_settings()
-    return password_enabled(s) or github_enabled(s)
+    return password_enabled(s) or github_enabled(s) or s.allow_signup
 
 
 def _key(s: Settings) -> bytes:
@@ -175,28 +175,46 @@ class AuthMiddleware:
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http" or not scope["path"].startswith("/api"):
             return await self.app(scope, receive, send)
+        from starlette.concurrency import run_in_threadpool
+
+        from aftermath import access
+
         s = get_settings()
         path, method = scope["path"], scope["method"]
         user = None
         if auth_enabled(s):
             payload = verify(_cookie(scope), s)
             user = payload.get("sub") if payload else None
+            principal = await run_in_threadpool(access.principal_for, user) if user else None
+            if principal is access.ANONYMOUS:
+                user, principal = None, None  # the account behind the cookie is gone
             if user is None and not path.startswith(OPEN_PATHS) and method != "OPTIONS":
                 return await _json(send, 401, {"detail": "Sign in required"})
+        else:
+            principal = await run_in_threadpool(access.principal_for, "admin")
         who = user or _client(scope)
         if method in WRITE_METHODS and not path.startswith("/api/github/webhook"):
-            limit = s.login_rate_limit if path == "/api/auth/login" else s.rate_limit_per_minute
-            if not limiter.allow(
-                f"{'login' if path == '/api/auth/login' else 'write'}:{who}", limit
-            ):
+            if path == "/api/auth/login":
+                key, limit, window = f"login:{_client(scope)}", s.login_rate_limit, 60.0
+            elif path == "/api/auth/signup":
+                key, limit, window = f"signup:{_client(scope)}", s.signup_per_hour, 3600.0
+                if not limiter.allow("signup:all", s.signup_global_per_hour, 3600.0):
+                    return await _json(
+                        send, 429, {"detail": "Sign-ups are paused for a while; try again later."}
+                    )
+            else:
+                key, limit, window = f"write:{who}", s.rate_limit_per_minute, 60.0
+            if not limiter.allow(key, limit, window):
                 return await _json(
                     send, 429, {"detail": "Too many requests; wait a minute and try again."}
                 )
-        scope.setdefault("state", {})["user"] = user  # for the request log, outside this one
+        scope.setdefault("state", {})["user"] = principal.name if principal else None
         token = current_user.set(user)
+        ptoken = access.request_principal.set(principal)
         try:
             await self.app(scope, receive, send)
         finally:
+            access.request_principal.reset(ptoken)
             current_user.reset(token)
 
 

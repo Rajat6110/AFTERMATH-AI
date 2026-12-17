@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import shutil
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from aftermath import access
 from aftermath.api.deps import ACTOR, get_repo_or_404, latest_runs, repo_out
 from aftermath.api.schemas import (
     CommitOut,
@@ -36,6 +38,24 @@ router = APIRouter(prefix="/api/repos", tags=["repositories"])
 MAX_CONTENT_BYTES = 512_000
 
 
+def public_github_size_kb(owner: str, name: str) -> int | None:
+    """GitHub's size for a public repository; -1 when GitHub says it does not exist (or is
+    private); None when GitHub could not be asked."""
+    try:
+        r = httpx.get(
+            f"https://api.github.com/repos/{owner}/{name}",
+            headers={"Accept": "application/vnd.github+json", "User-Agent": "aftermath"},
+            timeout=8,
+        )
+    except httpx.HTTPError:
+        return None
+    if r.status_code == 404:
+        return -1
+    if r.status_code != 200:
+        return None
+    return int(r.json().get("size") or 0)
+
+
 def _start_scan(db: Session, repo: Repository) -> AnalysisRun:
     active = db.scalar(
         select(AnalysisRun).where(
@@ -45,7 +65,11 @@ def _start_scan(db: Session, repo: Repository) -> AnalysisRun:
     )
     if active:
         return active
-    if repo.provider == "github" and repo.installation_id is None:
+    if (
+        repo.provider == "github"
+        and repo.installation_id is None
+        and access.owner_is_admin(db, repo)  # the App serves only the owner's repositories
+    ):
         # With the GitHub App installed on the repository, private repositories clone too.
         from aftermath.github.client import find_installation
 
@@ -60,7 +84,11 @@ def _start_scan(db: Session, repo: Repository) -> AnalysisRun:
 
 @router.get("", response_model=list[RepoOut])
 def list_repos(db: Session = Depends(get_db)) -> list[RepoOut]:
-    repos = db.scalars(select(Repository).order_by(Repository.created_at.desc())).all()
+    repos = db.scalars(
+        select(Repository)
+        .where(access.repo_filter(Repository.id))
+        .order_by(Repository.created_at.desc())
+    ).all()
     runs = latest_runs(db, [r.id for r in repos])
     return [repo_out(db, r, runs.get(r.id)) for r in repos]
 
@@ -68,15 +96,45 @@ def list_repos(db: Session = Depends(get_db)) -> list[RepoOut]:
 @router.post("", response_model=RepoCreated, status_code=status.HTTP_201_CREATED)
 def connect_repo(body: RepoCreate, db: Session = Depends(get_db)) -> RepoCreated:
     settings = get_settings()
+    who = access.current()
     try:
-        ref = parse_repo_url(body.url, settings.allowed_git_hosts, settings.allow_local_repos)
+        # Local paths reach the server's own disk: only its owner may connect them.
+        local = settings.allow_local_repos and who.is_admin
+        ref = parse_repo_url(body.url, settings.allowed_git_hosts, local)
     except InvalidRepoUrl as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    if db.scalar(select(Repository).where(Repository.url == ref.url)):
+    if db.scalar(
+        select(Repository).where(Repository.url == ref.url, Repository.owner_id == who.user_id)
+    ):
         raise HTTPException(status_code=409, detail=f"{ref.owner}/{ref.name} is already connected")
+    if not who.is_admin:
+        mine = db.scalar(
+            select(func.count()).select_from(Repository).where(Repository.owner_id == who.user_id)
+        )
+        if mine >= settings.public_max_repos:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Each account can connect {settings.public_max_repos} repositories on "
+                "this server. Remove one to connect another.",
+            )
+        if ref.provider == "github":
+            size = public_github_size_kb(ref.owner, ref.name)
+            if size == -1:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"{ref.owner}/{ref.name} is not a public GitHub repository. "
+                    "Accounts on this server can connect public repositories.",
+                )
+            if size is not None and size > settings.public_max_repo_mb * 1024:
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"{ref.owner}/{ref.name} is {size / 1024:.0f} MB. Accounts on this "
+                    f"server can connect repositories up to {settings.public_max_repo_mb} MB.",
+                )
 
     repo = Repository(
+        owner_id=who.user_id,
         provider=ref.provider,
         owner=ref.owner,
         name=ref.name,
