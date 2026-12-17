@@ -374,8 +374,10 @@ fs.mkdirSync(OUT, { recursive: true });
 
   await step('sign out', async () => {
     await p.goto(BASE + '/');
-    if (await p.getByTestId('account-menu').count()) await p.getByTestId('account-menu').click();
-    await p.getByRole('button', { name: 'Sign out' }).click();
+    if (await p.getByTestId('account-menu').count()) {
+      await p.getByTestId('account-menu').click();
+      await p.getByRole('menuitem', { name: 'Sign out' }).click();
+    } else await p.getByRole('button', { name: 'Sign out' }).click();
     await p.waitForURL(/\/login/, { timeout: 30000 });
     const r = await api('/api/repos');
     if (r.status !== 401) throw new Error('still signed in: ' + r.status);

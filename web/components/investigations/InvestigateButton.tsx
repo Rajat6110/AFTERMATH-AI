@@ -63,8 +63,9 @@ export function InvestigateButton({ analysisId }: { analysisId: number }) {
   });
 
   const publicAccount = usePublicAccount();
+  const aiStatus = useAiStatus();
   // A public account with no key of its own may have a few runs a day on the server's key.
-  const shared = configured.length === 0 && (useAiStatus().data?.shared_daily_limit ?? 0) > 0;
+  const shared = configured.length === 0 && (aiStatus.data?.shared_daily_limit ?? 0) > 0;
   const off = providers.data && configured.length === 0 && !shared;
   const running = latest && (latest.status === "queued" || latest.status === "running");
   const ready = shared || (!!choice?.provider && !!choice.model.trim());
