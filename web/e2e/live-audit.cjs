@@ -4,6 +4,8 @@
 //   BASE=https://your-host PW=... AI=1 OUT=audit node e2e/live-audit.cjs
 //
 // AI=1 also runs an AI investigation (it spends provider requests). Screenshots go to OUT.
+// When the server takes public accounts, it also signs up a fresh account and checks it sees
+// none of the owner's things and cannot use the owner's AI key, then deletes that account.
 // It connects pallets/itsdangerous again from scratch, and analyses commits, a comparison,
 // an open zustand pull request and a pasted diff.
 const fs = require('fs');
@@ -39,6 +41,15 @@ fs.mkdirSync(OUT, { recursive: true });
     await p.locator('input[type=password]').waitFor({ timeout: 180000 });
     if (!(await p.locator('canvas').count())) throw new Error('no canvas');
     await p.waitForTimeout(2500); await shot('01-sign-in');
+  });
+  let signupOn = false;
+  await step('owner sign-in is offered', async () => {
+    signupOn = (await api('/api/auth/me')).json?.methods?.signup === true;
+    if (signupOn) {
+      await p.getByRole('tab', { name: 'Create account' }).waitFor({ timeout: 20000 });
+      await p.getByTestId('owner-sign-in').click();
+    }
+    return signupOn ? 'public accounts on' : 'owner only';
   });
   await step('wrong password is refused', async () => {
     await p.locator('input[type=password]').fill('not-the-password');
@@ -266,8 +277,104 @@ fs.mkdirSync(OUT, { recursive: true });
     await m.getByRole('link', { name: 'Explorer' }).click(); await m.waitForURL(/explorer/, { timeout: 30000 });
     await m.close();
   });
+  // ── a public account sees none of the owner's things ─────────────────────────────────
+  if (signupOn) {
+    const ownerRepos = (await api('/api/repos')).json || [];
+    const ownerAnalyses = (await api('/api/analyses?limit=5')).json || [];
+    const pctx = await b.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 });
+    const q = await pctx.newPage();
+    await q.addInitScript(() => sessionStorage.setItem('aftermath.intro', '1'));
+    q.on('pageerror', (e) => errors.push('public: ' + e.message));
+    const papi = (path, method = 'GET', body) => q.evaluate(async ({ path, method, body }) => {
+      const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+      const t = await r.text(); let j = null; try { j = JSON.parse(t); } catch {}
+      return { status: r.status, json: j, text: t.slice(0, 300) };
+    }, { path, method, body });
+    const email = `audit-${Date.now()}@example.com`;
+    await step('public: create an account', async () => {
+      await q.goto(BASE + '/login');
+      await q.getByRole('tab', { name: 'Create account' }).click();
+      await q.getByLabel('Email').fill(email);
+      await q.getByLabel('Password').fill('audit-password-' + Math.random().toString(36).slice(2, 8));
+      await q.screenshot({ path: `${OUT}/30-create-account.png` });
+      await q.getByRole('button', { name: 'Create account' }).click();
+      await q.waitForURL((u) => !u.pathname.startsWith('/login'), { timeout: 60000 });
+      const me = (await papi('/api/auth/me')).json;
+      if (me.user !== email || me.account.is_admin) throw new Error(JSON.stringify(me).slice(0, 200));
+      return email;
+    });
+    await step("public: the owner's repositories and analyses are not found", async () => {
+      const mine = (await papi('/api/repos')).json;
+      if (!Array.isArray(mine) || mine.length) throw new Error('sees repositories: ' + JSON.stringify(mine).slice(0, 120));
+      const codes = [];
+      for (const r of ownerRepos.slice(0, 3)) codes.push((await papi(`/api/repos/${r.id}`)).status, (await papi(`/api/repos/${r.id}/graph`)).status);
+      for (const a of ownerAnalyses.slice(0, 3)) codes.push((await papi(`/api/analyses/${a.id}`)).status, (await papi(`/api/analyses/${a.id}/investigations`, 'POST')).status);
+      if (codes.some((c) => c !== 404)) throw new Error('codes ' + codes.join(','));
+      const ov = (await papi('/api/overview')).json;
+      if (ov.repositories !== 0) throw new Error('overview counts ' + ov.repositories);
+      const audit = (await papi('/api/audit')).json;
+      if (audit.some((e) => e.actor !== email)) throw new Error('audit shows other actors');
+      return `${codes.length} lookups of ${ownerRepos.length} owner repos / ${ownerAnalyses.length} analyses: all 404`;
+    });
+    await step("public: the owner's GitHub and server settings are refused", async () => {
+      const out = {
+        manifest: (await papi('/api/github/manifest')).status,
+        forgetApp: (await papi('/api/github/app', 'DELETE')).status,
+        request: (await papi('/api/request')).status,
+      };
+      if (Object.values(out).some((c) => c !== 403)) throw new Error(JSON.stringify(out));
+      const gh = (await papi('/api/github/repos')).json;
+      if (gh.configured !== false || gh.repositories.length) throw new Error('GitHub token visible');
+      const st = (await papi('/api/github/status')).json;
+      if (st.token_configured || st.allowed_github_users.length) throw new Error('GitHub setup visible');
+      const set = (await papi('/api/settings')).json;
+      if (set.admin !== false || set.github_token_configured) throw new Error('server settings visible');
+      return JSON.stringify(out);
+    });
+    await step("public: the owner's AI key is out of reach", async () => {
+      const ai = (await papi('/api/ai/status')).json;
+      const prov = (await papi('/api/ai/providers')).json;
+      const usable = prov.providers.filter((x) => x.configured).map((x) => x.id);
+      if (ai.configured || usable.length) throw new Error(`configured ${ai.configured}, providers ${usable}`);
+      await q.goto(BASE + '/settings');
+      await q.getByText('Your AI key').first().waitFor({ timeout: 30000 });
+      await q.waitForTimeout(800);
+      await q.screenshot({ path: `${OUT}/31-public-settings.png` });
+      return 'no provider configured for this account';
+    });
+    await step('public: connect a repository, analyse, and investigation asks for their own key', async () => {
+      const c = await papi('/api/repos', 'POST', { url: 'https://github.com/pallets/itsdangerous' });
+      if (c.status !== 201) throw new Error('connect ' + c.status + ' ' + c.text);
+      const rid = c.json.repository.id;
+      await until(async () => (await papi(`/api/repos/${rid}`)).json.status === 'ready', 240000, 4000);
+      const commits = (await papi(`/api/repos/${rid}/commits?limit=2`)).json;
+      const sha = (commits.commits || commits)[0].sha;
+      const a = await papi(`/api/repos/${rid}/analyses`, 'POST', { kind: 'commit', commit: sha });
+      if (a.status !== 202) throw new Error('analysis ' + a.status + ' ' + a.text);
+      await until(async () => ['done', 'failed'].includes((await papi(`/api/analyses/${a.json.id}`)).json.status), 120000);
+      const inv = await papi(`/api/analyses/${a.json.id}/investigations`, 'POST');
+      if (inv.status !== 403 || !/your own AI key/i.test(inv.text)) throw new Error('investigation ' + inv.status + ' ' + inv.text);
+      const ownerSees = (await api(`/api/repos/${rid}`)).status;
+      await q.goto(BASE + `/changes/${a.json.id}`);
+      await q.waitForTimeout(2500);
+      await q.screenshot({ path: `${OUT}/32-public-analysis.png` });
+      return `investigation refused (403); the owner, as admin, sees it too: ${ownerSees}`;
+    });
+    await step('public: account menu signs out, and the account is deleted', async () => {
+      await q.goto(BASE + '/');
+      await q.getByTestId('account-menu').click();
+      await q.screenshot({ path: `${OUT}/33-account-menu.png` });
+      const del = await papi('/api/me', 'DELETE');
+      if (del.status !== 200) throw new Error('delete ' + del.status);
+      const after = await papi('/api/repos');
+      if (after.status !== 401) throw new Error('still signed in: ' + after.status);
+    });
+    await pctx.close();
+  }
+
   await step('sign out', async () => {
     await p.goto(BASE + '/');
+    if (await p.getByTestId('account-menu').count()) await p.getByTestId('account-menu').click();
     await p.getByRole('button', { name: 'Sign out' }).click();
     await p.waitForURL(/\/login/, { timeout: 30000 });
     const r = await api('/api/repos');

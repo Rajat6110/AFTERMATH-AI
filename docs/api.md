@@ -6,6 +6,15 @@ A running API serves the full interactive schema at `/docs` and `/openapi.json`.
 Every route except `/api/health`, `/api/auth/*` and `/api/github/webhook` needs a
 signed-in session when sign-in is configured. Writes are rate limited per user.
 
+## Account
+
+| Method | Path | What it does |
+|---|---|---|
+| `DELETE` | `/api/me` | Delete the account, its repositories and everything Aftermath made from them. |
+| `DELETE` | `/api/me/ai-key` | Delete Ai Key |
+| `GET` | `/api/me/ai-key` | Get Ai Key |
+| `PUT` | `/api/me/ai-key` | Save the person's own key, encrypted. Their investigations use it, and only theirs. |
+
 ## Analyses
 
 | Method | Path | What it does |
@@ -29,6 +38,7 @@ signed-in session when sign-in is configured. Writes are rate limited per user.
 | `POST` | `/api/auth/login` | Login |
 | `POST` | `/api/auth/logout` | Logout |
 | `GET` | `/api/auth/me` | Me |
+| `POST` | `/api/auth/signup` | Signup |
 
 ## Github
 
@@ -119,4 +129,5 @@ signed-in session when sign-in is configured. Writes are rate limited per user.
 | `GET` | `/api/github/repos` | Repositories visible to the configured GitHub token (for the connect picker). |
 | `GET` | `/api/health` | Health |
 | `GET` | `/api/overview` | Overview |
+| `GET` | `/api/request` | What the API sees of the caller's address, so the owner can set |
 | `GET` | `/api/settings` | Settings View |

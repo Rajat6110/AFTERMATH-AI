@@ -349,3 +349,36 @@ def test_delete_account(public, client, alice):
     with session_scope() as db:
         assert db.scalar(select(User).where(User.email == "alice@example.com")) is None
         assert db.get(Repository, rid) is None
+
+
+# ── the caller's address behind Render's proxies (chains as measured on Render) ───────────
+
+DIRECT = "160.79.106.106, 172.71.150.21, 10.26.144.30"
+DIRECT_FORGED = "9.9.9.9, 160.79.106.70, 104.22.100.14, 10.26.144.30"
+VIA_WEB = "160.79.106.83, 104.22.93.119, 10.28.35.208, 74.220.48.143, 172.71.150.35, 10.26.144.30"
+VIA_WEB_FORGED = "9.9.9.9, 160.79.106.84, 104.23.109.87, 10.26.144.30, " + (
+    "74.220.48.143, 172.71.151.180, 10.30.71.126"
+)
+
+
+@pytest.mark.parametrize(
+    ("xff", "proxy", "expected"),
+    [
+        (DIRECT, None, "160.79.106.106"),
+        (DIRECT_FORGED, None, "160.79.106.70"),
+        (VIA_WEB, "web-secret", "160.79.106.83"),
+        (VIA_WEB_FORGED, "web-secret", "160.79.106.84"),
+        # A forged marker is ignored: the address is the one that reached the API's proxies.
+        (DIRECT_FORGED, "guessed", "160.79.106.70"),
+        (VIA_WEB, None, "74.220.48.143"),
+    ],
+)
+def test_client_address_behind_render(monkeypatch, xff, proxy, expected):
+    s = get_settings()
+    monkeypatch.setattr(s, "trusted_proxy_hops", 3)
+    monkeypatch.setattr(s, "web_proxy_hops", 6)
+    monkeypatch.setattr(s, "proxy_secret", "web-secret")
+    headers = [(b"x-forwarded-for", xff.encode())]
+    if proxy:
+        headers.append((b"x-aftermath-proxy", proxy.encode()))
+    assert auth._client({"headers": headers, "client": ("10.26.144.30", 1)}) == expected

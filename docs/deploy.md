@@ -18,7 +18,8 @@ API is reachable from the internet. Investigations spend your AI provider's cred
 
 1. In Render: **New → Blueprint**, pick this repository and branch.
 2. Fill in the values Render asks for:
-   - `AFTERMATH_AUTH_PASSWORD`: the sign-in password.
+   - `AFTERMATH_AUTH_PASSWORD`: the owner's password. Public accounts are on
+     (`AFTERMATH_ALLOW_SIGNUP=true`); set it to `false` for a private server.
    - `AFTERMATH_OPENROUTER_API_KEY` and `AFTERMATH_AI_MODEL` (or switch `AFTERMATH_AI_PROVIDER`
      and set that provider's key instead).
    - `AFTERMATH_PUBLIC_URL`: the web app's URL; `API_URL`: the API's URL.
@@ -26,7 +27,18 @@ API is reachable from the internet. Investigations spend your AI provider's cred
    exist, check their URLs and correct `AFTERMATH_PUBLIC_URL` (API) and `API_URL` (web). The web
    app reads `API_URL` at build time, so changing it rebuilds the web app.
 
-`AFTERMATH_SECRET_KEY` is generated for you. Migrations run every time the API starts.
+`AFTERMATH_SECRET_KEY` is generated for you, and so is `AFTERMATH_PROXY_SECRET`, which the
+blueprint shares with the web app as `PROXY_SECRET`. Migrations run every time the API starts.
+
+**Who uses what.** The AI key, GitHub App and token in these settings serve the owner alone:
+an investigation by any other account runs with only that account's own key, and its scans
+and pull request lookups run without the server's GitHub credentials. Keep the owner password
+to yourself; with it comes everything else.
+
+**Rate limits behind Render.** Render puts three proxies in front of each service, and the web
+app forwards `/api` through three more, so the blueprint sets `AFTERMATH_TRUSTED_PROXY_HOPS=3`
+and `AFTERMATH_WEB_PROXY_HOPS=6`. To check, sign in as the owner and open `/api/request`:
+`rate_limit_key` should be your own address both on the web app and on the API's own URL.
 
 After the first deploy, open **Settings → GitHub → Create GitHub App** on the web app to
 connect pull requests: GitHub creates the App pointed at this deployment, and Aftermath
@@ -68,12 +80,13 @@ cookies stay first-party and no CORS setup is needed.
 
 | Variable | Why |
 |---|---|
-| `AFTERMATH_AUTH_PASSWORD` or `AFTERMATH_GITHUB_OAUTH_CLIENT_ID` / `_SECRET` + `AFTERMATH_ALLOWED_GITHUB_USERS` | sign-in; without either the API is open |
+| `AFTERMATH_AUTH_PASSWORD` or `AFTERMATH_GITHUB_OAUTH_CLIENT_ID` / `_SECRET` + `AFTERMATH_ALLOWED_GITHUB_USERS` | sign-in for the owner; without any sign-in the API is open |
+| `AFTERMATH_ALLOW_SIGNUP` and the `AFTERMATH_PUBLIC_*` limits | public accounts and what each may use (see configuration) |
 | `AFTERMATH_SECRET_KEY` | signs session cookies; set a long random value |
 | `AFTERMATH_PUBLIC_URL` | https here makes session cookies `Secure` |
 | `AFTERMATH_MAX_INVESTIGATIONS_PER_DAY` | caps AI spend (default 25) |
 | `AFTERMATH_RATE_LIMIT_PER_MINUTE`, `AFTERMATH_LOGIN_RATE_LIMIT` | write and sign-in limits |
-| `AFTERMATH_TRUSTED_PROXY_HOPS` | only if you know how many proxies append to `X-Forwarded-For`; 0 ignores the header |
+| `AFTERMATH_TRUSTED_PROXY_HOPS`, `AFTERMATH_WEB_PROXY_HOPS`, `AFTERMATH_PROXY_SECRET` | the caller's real address for rate limits; check with `/api/request` |
 | `AFTERMATH_LOG_FORMAT=json` | one JSON object per line, with a request ID |
 | `AFTERMATH_OTEL_ENDPOINT` | OTLP/HTTP endpoint for traces (install the `[otel]` extra) |
 

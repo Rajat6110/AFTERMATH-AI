@@ -172,6 +172,7 @@ def request_info(request: Request) -> dict[str, Any]:
         "peer": request.client.host if request.client else None,
         "x_forwarded_for": [p.strip() for p in xff.split(",") if p.strip()],
         "trusted_proxy_hops": get_settings().trusted_proxy_hops,
+        "via_web_app": auth.from_web_app(request.scope),
         "rate_limit_key": auth._client(request.scope),
     }
 

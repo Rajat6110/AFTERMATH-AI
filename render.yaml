@@ -6,6 +6,9 @@
 # - The disk is wiped on every restart. Clones are fetched again on demand.
 # - Free Postgres expires after 30 days unless upgraded.
 # - No background worker and no Docker: jobs run inside the API, and generated tests can't run.
+#
+# Public accounts are on (AFTERMATH_ALLOW_SIGNUP). The owner signs in with AUTH_PASSWORD and is
+# the only one whose investigations use the server's AI key; everyone else adds their own.
 services:
   - type: web
     name: aftermath-api
@@ -25,8 +28,18 @@ services:
         value: json
       - key: AFTERMATH_SECRET_KEY
         generateValue: true
-      - key: AFTERMATH_AUTH_PASSWORD # sign-in is required: the API spends your AI credit
+      - key: AFTERMATH_AUTH_PASSWORD # the owner's password: sees everything, uses the server's AI key
         sync: false
+      - key: AFTERMATH_ALLOW_SIGNUP # anyone may create an account; it sees only its own things
+        value: "true"
+      # The caller's address for rate limits. Render puts 3 proxies in front of the API, and
+      # requests from the web app pass 3 more; the web app marks its requests with the secret.
+      - key: AFTERMATH_TRUSTED_PROXY_HOPS
+        value: "3"
+      - key: AFTERMATH_WEB_PROXY_HOPS
+        value: "6"
+      - key: AFTERMATH_PROXY_SECRET
+        generateValue: true
       - key: AFTERMATH_PUBLIC_URL # the web app's URL, e.g. https://aftermath-web.onrender.com
         sync: false
       - key: AFTERMATH_AI_PROVIDER
@@ -47,6 +60,8 @@ services:
     envVars:
       - key: API_URL # the API's URL, e.g. https://aftermath-api.onrender.com (used at build time)
         sync: false
+      - key: PROXY_SECRET # marks the requests this app forwards to the API
+        fromService: { type: web, name: aftermath-api, envVarKey: AFTERMATH_PROXY_SECRET }
 
 databases:
   - name: aftermath-db

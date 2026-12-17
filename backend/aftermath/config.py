@@ -62,6 +62,10 @@ class Settings(BaseSettings):
     max_repo_mb: int = 0  # 0: no size limit
     # Proxies in front of the API that append to X-Forwarded-For (0: ignore the header).
     trusted_proxy_hops: int = 0
+    # Requests forwarded by the web app carry X-Aftermath-Proxy with this secret; for them
+    # web_proxy_hops (the web app's own proxies plus the API's) is used instead.
+    proxy_secret: str | None = None
+    web_proxy_hops: int = 0
     # Observability: "text" or "json" logs; an OTLP/HTTP endpoint turns on traces.
     log_format: str = "text"
     otel_endpoint: str | None = None

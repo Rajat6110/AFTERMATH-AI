@@ -488,6 +488,11 @@ Not built: teams and workspaces (one installation is one team).
 
 ### Production readiness
 - Auth (GitHub OAuth sign-in), teams/workspaces, rate limits.
+  *Done after Phase 5:* public accounts (email and password, or GitHub). Every repository has an
+  owner and each account sees only its own things; the server's owner keeps the server's AI
+  keys, GitHub App and token, and other accounts bring their own AI key (stored encrypted).
+  Per-account limits on repositories, size, analyses and investigations. Teams (sharing a
+  repository between accounts) are still open.
 - Deploy: containers for api/worker/web, managed Postgres + Redis, separate isolated sandbox host.
 - Observability: structured logs, OpenTelemetry traces (API → worker → agent → LLM call), metrics dashboard (scan time, run cost, failure rate).
 - Security pass: dependency scanning, secrets scanning, sandbox escape review, OWASP checks on API.
@@ -498,6 +503,7 @@ Not built: teams and workspaces (one installation is one team).
 - [ ] Opening a PR on a connected repo produces a check run with the impact summary in < 5 min. Verified against a recorded GitHub API; on the live site it needs the GitHub App, which is now two clicks in Settings.
 - [x] No GitHub write happens without the configured approval.
 - [x] A TypeScript repo produces a usable dependency graph and impact analysis.
+- [x] Open to the public: a fresh account on the live site cannot see the owner's repositories or use the owner's AI key (checked by `web/e2e/live-audit.cjs`).
 - [x] Deployed environment with traces, audit log and benchmark numbers visible. Audit log and benchmark numbers are visible on the live site. Traces are emitted when an OTLP endpoint is configured; the free deployment has none.
 
 ---

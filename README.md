@@ -12,8 +12,9 @@ against the code.
   <img src="docs/screenshots/intro.gif" alt="The intro: a change goes off in the dark, its shockwave lights up the code it reaches, and the name settles." width="640">
 </p>
 
-**Live:** https://aftermath-web-wu84.onrender.com (sign-in required). It runs on a free tier, so
-the first visit after a quiet spell takes about a minute while the server wakes up.
+**Live:** https://aftermath-web-wu84.onrender.com. Anyone can create an account; what you
+connect is visible only to you. It runs on a free tier, so the first visit after a quiet spell
+takes about a minute while the server wakes up.
 
 ## Why
 
@@ -64,19 +65,39 @@ What works on the free live deployment, and what needs a one-time step from you:
 
 | Feature | On the live site |
 |---|---|
-| Sign-in, repositories, explorer, matrix, change analysis (commit, compare, pull request, diff), risk, recommended tests, hotspots, metrics, audit log | Works |
-| AI investigation | Works, with OpenRouter's free model. Free models allow 50 requests a day, which is one or two investigations; add $10 of OpenRouter credit for 1,000 a day, or set a Gemini or Groq key |
+| Accounts, repositories, explorer, matrix, change analysis (commit, compare, pull request, diff), risk, recommended tests, hotspots, metrics, audit log | Works |
+| AI investigation | Works with **your own** provider key, added in **Settings → Your AI key** (OpenRouter and Groq have free models). The server's own key is used only for its owner |
 | Running generated tests | Needs a host with Docker. The free host has none, so each test offers **Copy test** with the command to run it yourself |
 | Pull request check runs, review comments, sign in with GitHub, private repositories | Needs the GitHub App: **Settings → Create GitHub App**, two clicks (see [Pull requests on GitHub](#pull-requests-on-github)) |
 
-### Signing in
+### Accounts and signing in
 
-<img src="docs/screenshots/sign-in.jpg" alt="The sign-in page: a field of stars where a change sends out rings, with the headline and the password form." width="100%">
+<img src="docs/screenshots/sign-in.jpg" alt="The sign-in page: a field of stars where a change sends out rings, with the headline and the sign-in form." width="100%">
 
-1. Open the site and enter the password (the server's `AFTERMATH_AUTH_PASSWORD`). Once the
-   GitHub App exists, **Sign in with GitHub** works too, for the accounts you allow.
+1. Open the site, choose **Create account**, and enter an email and a password of at least 10
+   characters. Next time, **Sign in** with the same two. Once the server's GitHub App exists,
+   **Sign in with GitHub** works too.
 2. The first page of each browser session plays a short intro. Click or press any key to skip it.
-3. Sign out with the arrow next to your name, top right.
+3. Your name is at the top right. Its menu opens your settings and signs you out.
+
+**What each account sees.** Your repositories, analyses, investigations, tests, metrics and
+audit events are yours alone: other accounts get *not found* for them, as if they did not
+exist. An account can be deleted, with everything made from it, in **Settings → Your account**.
+
+**Your AI key.** AI investigations run on a key you add in **Settings → Your AI key**
+(Anthropic, OpenAI, Gemini, OpenRouter, Groq, Together, DeepSeek, Mistral or Fireworks). It is
+stored encrypted, shown back only as its last four characters, and used only for your own
+investigations. Everything else works without one.
+
+**Limits per account** on the shared server: 3 repositories, each up to 50 MB and 2,000 files,
+public GitHub repositories only; 30 change analyses and 5 AI investigations a day. Hitting one
+says which, and what to do.
+
+**The server's owner** signs in with **Run this server? Sign in with the owner password**
+(`AFTERMATH_AUTH_PASSWORD`) and carries an **Owner** badge. Only the owner sees every
+repository, uses the server's own AI keys, GitHub App and token (so private repositories and
+pull request checks are the owner's), and changes server settings. Other accounts never reach
+those secrets: a job for another account runs with them removed.
 
 ### Connecting a repository
 
@@ -237,8 +258,9 @@ On a free host that sleeps, the first webhook after a quiet spell can time out. 
 
   <img src="docs/screenshots/audit-log.jpg" alt="The audit log." width="100%">
 
-- **Settings:** GitHub, AI providers (which have keys, and their default models), what is
-  never read or skipped, and what each language supports.
+- **Settings:** for an account, your AI key, your limits and account deletion; for the owner,
+  GitHub, AI providers (which have keys, and their default models). Both see what is never read
+  or skipped, and what each language supports.
 
 ### On a phone
 
@@ -336,5 +358,6 @@ render.yaml  free-tier deployment blueprint
 All five phases are built, and every feature above was checked on the live site. Still open:
 
 - A GitHub App pointed at the live site, which you create in **Settings** (two clicks).
-- Teams and workspaces. One installation is one team.
+- Teams and shared workspaces. Each account is private to one person; sharing a repository
+  between accounts is not built yet.
 - Generated-test quality on a stronger model.

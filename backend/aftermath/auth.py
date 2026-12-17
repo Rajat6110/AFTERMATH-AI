@@ -138,6 +138,13 @@ class RateLimiter:
 limiter = RateLimiter()
 
 
+def from_web_app(scope: dict[str, Any]) -> bool:
+    """True when the request carries the web app's marker (AFTERMATH_PROXY_SECRET)."""
+    secret = get_settings().proxy_secret
+    given = dict(scope.get("headers", [])).get(b"x-aftermath-proxy", b"")
+    return bool(secret and given) and hmac.compare_digest(given, secret.encode())
+
+
 def _client(scope: dict[str, Any]) -> str:
     """The caller's address, for rate limits.
 
@@ -145,13 +152,17 @@ def _client(scope: dict[str, Any]) -> str:
     ours sit in front of the API; the entry they added is used, never the client's own entries,
     which anyone can forge to dodge the login limit.
     """
-    hops = get_settings().trusted_proxy_hops
+    s = get_settings()
+    hops = s.trusted_proxy_hops
+    headers = dict(scope.get("headers", []))
+    if s.web_proxy_hops and from_web_app(scope):
+        hops = s.web_proxy_hops  # forwarded by our web app: its proxies come first
     if hops > 0:
-        for name, value in scope.get("headers", []):
-            if name == b"x-forwarded-for":
-                chain = [p.strip() for p in value.decode().split(",") if p.strip()]
-                if chain:
-                    return chain[max(0, len(chain) - hops)]
+        value = headers.get(b"x-forwarded-for")
+        if value:
+            chain = [p.strip() for p in value.decode().split(",") if p.strip()]
+            if chain:
+                return chain[max(0, len(chain) - hops)]
     client = scope.get("client")
     return client[0] if client else "unknown"
 
